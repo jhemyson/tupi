@@ -109,6 +109,7 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 			Timestamp:   time.Now(),
 		}); saveErr != nil {
 			uc.logger.Error(ctx, "failed to save transaction record", "txID", txID, "saveError", saveErr)
+			return nil, fmt.Errorf("save transaction record: %w", saveErr)
 		}
 
 		uc.metrics.RecordTransaction(ctx, "validation_error", time.Since(start).Seconds())
@@ -164,6 +165,7 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 			Timestamp:   time.Now(),
 		}); saveErr != nil {
 			uc.logger.Error(ctx, "failed to save transaction record", "txID", txID, "saveError", saveErr)
+			return nil, fmt.Errorf("save transaction record: %w", saveErr)
 		}
 
 		uc.metrics.RecordTransaction(ctx, "communication_error", time.Since(start).Seconds())
@@ -186,6 +188,7 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 		Timestamp:  time.Now(),
 	}); saveErr != nil {
 		uc.logger.Error(ctx, "failed to save transaction record", "txID", txID, "saveError", saveErr)
+		return nil, fmt.Errorf("save transaction record: %w", saveErr)
 	}
 
 	uc.metrics.RecordTransaction(ctx, authResult, time.Since(start).Seconds())

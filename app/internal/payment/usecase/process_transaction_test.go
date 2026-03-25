@@ -323,20 +323,24 @@ func (r *failingRepository) List(_ context.Context) ([]entity.TransactionRecord,
 	return nil, nil
 }
 
-func TestProcessSaveErrorIsLogged(t *testing.T) {
+func TestProcessSaveErrorFailsTransaction(t *testing.T) {
 	t.Parallel()
 	saveErr := errors.New("disk full")
 	h := newHarness(func(h *testHarness) {
 		h.store = &failingRepository{err: saveErr}
 	})
 	result, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
-	if err != nil {
-		t.Fatalf("transaction should succeed even if save fails: %v", err)
+	if err == nil {
+		t.Fatal("expected error when save fails")
 	}
-	if !result.Approved {
-		t.Error("expected approved")
+	if result != nil {
+		t.Error("expected nil result when save fails")
+	}
+	if !strings.Contains(err.Error(), "save transaction record") {
+		t.Errorf("error should mention save failure, got: %v", err)
 	}
 
+	// Verify the error was also logged
 	found := false
 	for _, entry := range h.logger.Entries {
 		if entry.Level == "error" && entry.Msg == "failed to save transaction record" {
@@ -345,11 +349,11 @@ func TestProcessSaveErrorIsLogged(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Error("expected log entry for save failure, got none")
+		t.Error("expected log entry for save failure")
 	}
 }
 
-func TestProcessValidationWithSaveErrorIsLogged(t *testing.T) {
+func TestProcessValidationWithSaveErrorFailsWithSaveError(t *testing.T) {
 	t.Parallel()
 	saveErr := errors.New("disk full")
 	h := newHarness(func(h *testHarness) {
@@ -358,17 +362,26 @@ func TestProcessValidationWithSaveErrorIsLogged(t *testing.T) {
 	})
 	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
 	if err == nil {
-		t.Fatal("expected validation error")
+		t.Fatal("expected error")
 	}
+	// Save error takes precedence — the audit record must be persisted
+	if !strings.Contains(err.Error(), "save transaction record") {
+		t.Errorf("error should mention save failure, got: %v", err)
+	}
+}
 
-	found := false
-	for _, entry := range h.logger.Entries {
-		if entry.Level == "error" && entry.Msg == "failed to save transaction record" {
-			found = true
-			break
-		}
+func TestProcessGatewayErrorWithSaveErrorFailsWithSaveError(t *testing.T) {
+	t.Parallel()
+	saveErr := errors.New("disk full")
+	h := newHarness(func(h *testHarness) {
+		h.gateway.simulateTimeout = true
+		h.store = &failingRepository{err: saveErr}
+	})
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	if err == nil {
+		t.Fatal("expected error")
 	}
-	if !found {
-		t.Error("expected log entry for save failure on validation path")
+	if !strings.Contains(err.Error(), "save transaction record") {
+		t.Errorf("error should mention save failure, got: %v", err)
 	}
 }
