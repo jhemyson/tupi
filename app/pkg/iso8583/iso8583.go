@@ -25,13 +25,12 @@ func CurrencyToNumeric(alpha string) (string, error) {
 
 // NewAuthRequest builds an authorization request message (MTI 0100) with
 // fields 2, 3, 4, 11, 12, 13, and 49.
-func NewAuthRequest(pan string, amount int64, currency string, stan string) (*Message, error) {
+// The now parameter is used to populate fields 12 (time) and 13 (date).
+func NewAuthRequest(pan string, amount int64, currency string, stan string, now time.Time) (*Message, error) {
 	currCode, err := CurrencyToNumeric(currency)
 	if err != nil {
 		return nil, err
 	}
-
-	now := time.Now()
 
 	msg := &Message{
 		MTI: "0100",

@@ -3,11 +3,13 @@ package iso8583
 import (
 	"encoding/binary"
 	"testing"
+	"time"
 )
 
 func TestNewAuthRequest(t *testing.T) {
 	t.Parallel()
-	msg, err := NewAuthRequest("4111111111111111", 12345, "BRL", "000001")
+	now := time.Date(2026, 3, 25, 14, 30, 52, 0, time.UTC)
+	msg, err := NewAuthRequest("4111111111111111", 12345, "BRL", "000001", now)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -36,12 +38,11 @@ func TestNewAuthRequest(t *testing.T) {
 		t.Errorf("field 49 = %q, want %q", msg.Fields[49], "986")
 	}
 
-	// Fields 12 and 13 should be present (time/date)
-	if _, ok := msg.Fields[12]; !ok {
-		t.Error("field 12 (time) missing")
+	if string(msg.Fields[12]) != "143052" {
+		t.Errorf("field 12 = %q, want %q", msg.Fields[12], "143052")
 	}
-	if _, ok := msg.Fields[13]; !ok {
-		t.Error("field 13 (date) missing")
+	if string(msg.Fields[13]) != "0325" {
+		t.Errorf("field 13 = %q, want %q", msg.Fields[13], "0325")
 	}
 }
 
@@ -88,6 +89,50 @@ func TestParseAuthResponse_WrongMTI(t *testing.T) {
 	_, _, err := ParseAuthResponse(buf)
 	if err == nil {
 		t.Fatal("expected error for wrong MTI")
+	}
+}
+
+func TestParseAuthResponse_MissingField38(t *testing.T) {
+	t.Parallel()
+
+	// Build a valid 0110 response with only field 39 (missing field 38)
+	msg := &Message{
+		MTI: "0110",
+		Fields: map[int][]byte{
+			39: []byte("00"),
+		},
+	}
+
+	data, err := Marshal(msg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	_, _, err = ParseAuthResponse(data)
+	if err == nil {
+		t.Fatal("expected error for missing field 38")
+	}
+}
+
+func TestParseAuthResponse_MissingField39(t *testing.T) {
+	t.Parallel()
+
+	// Build a valid 0110 response with only field 38 (missing field 39)
+	msg := &Message{
+		MTI: "0110",
+		Fields: map[int][]byte{
+			38: []byte("ABC123"),
+		},
+	}
+
+	data, err := Marshal(msg)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	_, _, err = ParseAuthResponse(data)
+	if err == nil {
+		t.Fatal("expected error for missing field 39")
 	}
 }
 

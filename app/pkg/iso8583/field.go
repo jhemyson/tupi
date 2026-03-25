@@ -73,9 +73,19 @@ func DecodeField(spec FieldSpec, data []byte) ([]byte, int, error) {
 	}
 }
 
-func encodeLLVARBCD(_ FieldSpec, value []byte) ([]byte, error) {
+func encodeLLVARBCD(spec FieldSpec, value []byte) ([]byte, error) {
 	pan := string(value)
 	digitCount := len(pan)
+
+	if digitCount > spec.MaxLen {
+		return nil, fmt.Errorf("LLVAR_BCD field %d: value length %d exceeds max %d", spec.Number, digitCount, spec.MaxLen)
+	}
+
+	for _, c := range pan {
+		if c < '0' || c > '9' {
+			return nil, fmt.Errorf("LLVAR_BCD field %d: non-digit character %q in value", spec.Number, c)
+		}
+	}
 
 	// Length byte: BCD encoding of digit count.
 	// E.g., 16 digits → 0x16, 13 digits → 0x13.
@@ -113,10 +123,18 @@ func decodeLLVARBCD(_ FieldSpec, data []byte) ([]byte, int, error) {
 
 func encodeFixedNumeric(spec FieldSpec, value []byte) ([]byte, error) {
 	s := string(value)
+	if len(s) > spec.MaxLen {
+		return nil, fmt.Errorf("FixedNumeric field %d: value length %d exceeds max %d", spec.Number, len(s), spec.MaxLen)
+	}
 	if len(s) < spec.MaxLen {
 		s = strings.Repeat("0", spec.MaxLen-len(s)) + s
 	}
-	return []byte(s[:spec.MaxLen]), nil
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return nil, fmt.Errorf("FixedNumeric field %d: non-digit character %q in value", spec.Number, c)
+		}
+	}
+	return []byte(s), nil
 }
 
 func decodeFixedNumeric(spec FieldSpec, data []byte) ([]byte, int, error) {
@@ -128,10 +146,13 @@ func decodeFixedNumeric(spec FieldSpec, data []byte) ([]byte, int, error) {
 
 func encodeFixedAlpha(spec FieldSpec, value []byte) ([]byte, error) {
 	s := string(value)
+	if len(s) > spec.MaxLen {
+		return nil, fmt.Errorf("FixedAlpha field %d: value length %d exceeds max %d", spec.Number, len(s), spec.MaxLen)
+	}
 	if len(s) < spec.MaxLen {
 		s = s + strings.Repeat(" ", spec.MaxLen-len(s))
 	}
-	return []byte(s[:spec.MaxLen]), nil
+	return []byte(s), nil
 }
 
 func decodeFixedAlpha(spec FieldSpec, data []byte) ([]byte, int, error) {
