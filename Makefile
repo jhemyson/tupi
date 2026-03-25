@@ -19,7 +19,7 @@ test-cover:
 	cd $(GO_DIR) && go tool cover -func=coverage.out
 
 test-fuzz:
-	cd $(GO_DIR) && go test ./internal/domain/emv/... -fuzz FuzzTLVParse -fuzztime 5m
+	cd $(GO_DIR) && go test ./pkg/emv/tlv/... -fuzz FuzzTLVParse -fuzztime 5m
 
 # Quality
 lint:

@@ -1,9 +1,9 @@
 version: "2"
 sql:
   - engine: "sqlite"
-    queries: "internal/adapters/storage/queries"
-    schema: "internal/adapters/storage/schema"
+    queries: "internal/payment/infra/queries"
+    schema: "internal/payment/infra/schema"
     gen:
       go:
-        package: "storage"
-        out: "internal/adapters/storage"
+        package: "infra"
+        out: "internal/payment/infra"

@@ -1,50 +1,60 @@
 # EMV Processor
 
-Processador de transacoes EMV com arquitetura Clean Architecture (Hexagonal), implementado em Go.
+Processador de transacoes EMV com Clean Architecture modular, implementado em Go.
 
 ## Arquitetura
 
 ```
 app/
-├── cmd/                    # Entry points
-│   ├── cli/                # POS Terminal Simulator
-│   └── gateway/            # Mock Acquiring Gateway
+├── cmd/                              # Entry points
+│   ├── cli/                          # POS Terminal Simulator
+│   └── gateway/                      # Mock Acquiring Gateway
+├── config/                           # Configuracao via env vars
+├── pkg/                              # Pacotes publicos reutilizaveis
+│   ├── emv/tlv/                      # Parser BER-TLV
+│   ├── encoding/bcd/                 # Codec BCD
+│   ├── validator/luhn/               # Algoritmo Luhn
+│   ├── masker/                       # Mascaramento PAN (PCI DSS)
+│   └── retry/                        # Retry com functional options
 ├── internal/
-│   ├── domain/             # Core business logic (zero deps externas)
-│   │   ├── emv/            # BER-TLV parser, Card entity
-│   │   ├── transaction/    # Processor (use case), CompositeValidator
-│   │   └── validator/      # Luhn, PAN, Expiry, CVM validators
-│   ├── ports/              # Interface contracts (SOLID ISP)
-│   ├── adapters/           # Infrastructure implementations
-│   │   ├── gateway/        # TCP client + mock server
-│   │   ├── storage/        # SQLite repository
-│   │   ├── masker/         # PAN masking (PCI DSS)
-│   │   ├── retry/          # Budget-based retry
-│   │   ├── observability/  # Logger, Tracer, Metrics
-│   │   └── fakes/          # Hand-written test doubles
-│   ├── container/          # Composition root (manual DI)
-│   └── config/             # Environment-based configuration
+│   ├── shared/                       # Cross-cutting (todos os modulos)
+│   │   ├── errors/                   # ErrValidation, ErrNotFound
+│   │   ├── observability/            # Logger, Tracer, Metrics
+│   │   └── database/                 # Helpers SQLite
+│   ├── payment/                      # Modulo isolado: Payment Processing
+│   │   ├── entity/                   # Modelos + validacao
+│   │   ├── usecase/                  # Interfaces + ProcessTransactionUseCase
+│   │   ├── infra/                    # Gateway, Repository, CardReader, Validators
+│   │   └── fakes/                    # Test doubles
+│   └── container/                    # Composition root (DI)
 ├── go.mod
 └── go.sum
 ```
 
-### Principios SOLID
+### Principios
 
 | Principio | Aplicacao |
 |---|---|
-| **S** - Single Responsibility | 1 struct = 1 responsabilidade |
-| **O** - Open/Closed | Novos adapters sem mudar domain |
-| **L** - Liskov Substitution | Fakes substituem adapters reais |
-| **I** - Interface Segregation | TransactionWriter separado de TransactionReader |
-| **D** - Dependency Inversion | domain/ depende de interfaces (ports/), NUNCA de adapters/ |
+| **Clean Architecture** | entity → usecase → infra (camadas internas nunca importam externas) |
+| **Modular** | Cada modulo (payment/) e autossuficiente e extraivel como microservico |
+| **SOLID** | ISP nas interfaces, DI via usecase/interfaces.go, SRP por arquivo |
+| **pkg/** | Codigo publico sem deps internas — qualquer projeto pode importar |
 
 ### Fluxo de Dependencias
 
 ```
-cmd/ → container/ → adapters/ → ports/ ← domain/
+pkg/ (zero deps internas)
+  ↑
+shared/errors + observability + database
+  ↑
+payment/entity/ (modelos puros)
+  ↑
+payment/usecase/ (interfaces + orquestracao)
+  ↑
+payment/infra/ (implementacoes)
+  ↑
+container/ + cmd/ (wiring)
 ```
-
-Domain NUNCA importa adapters. As setas apontam para dentro.
 
 ## Stack
 
@@ -75,16 +85,14 @@ docker-compose -f docker/docker-compose.yml up -d --build
 ### Com mTLS
 
 ```bash
-# Gerar certificados
 ./scripts/gen-certs.sh
 
-# Gateway com TLS
+# Gateway
 cd app && go run ./cmd/gateway/... -cert ../certs/server-cert.pem -key ../certs/server-key.pem -ca ../certs/ca-cert.pem
 
-# CLI com TLS
+# CLI
 TLS_CERT_FILE=../certs/client-cert.pem TLS_KEY_FILE=../certs/client-key.pem TLS_CA_FILE=../certs/ca-cert.pem \
-GATEWAY_ADDR=localhost:8583 \
-cd app && go run ./cmd/cli/...
+GATEWAY_ADDR=localhost:8583 cd app && go run ./cmd/cli/...
 ```
 
 ## Testes
@@ -95,12 +103,12 @@ cd app
 # Todos os testes
 go test ./... -v -race -cover
 
-# Com cobertura
+# Cobertura
 go test ./... -coverprofile=coverage.out
 go tool cover -func=coverage.out
 
 # Fuzz (TLV parser)
-go test ./internal/domain/emv/... -fuzz FuzzTLVParse -fuzztime 30s
+go test ./pkg/emv/tlv/... -fuzz FuzzTLVParse -fuzztime 30s
 ```
 
 ## Qualidade
@@ -120,11 +128,11 @@ make ci          # Pipeline completo
 |---|---|---|
 | GATEWAY_ADDR | localhost:8583 | Endereco do gateway |
 | DATABASE_PATH | transactions.db | Caminho do SQLite |
-| GATEWAY_TIMEOUT | 30s | Timeout por tentativa |
+| GATEWAY_TIMEOUT | 30s | Timeout total gateway |
 | MAX_RETRIES | 3 | Tentativas de retry |
-| LOG_LEVEL | info | Nivel de log (debug/info/warn/error) |
-| TLS_CERT_FILE | - | Certificado TLS do cliente |
-| TLS_KEY_FILE | - | Chave TLS do cliente |
+| LOG_LEVEL | info | Nivel de log |
+| TLS_CERT_FILE | - | Certificado TLS |
+| TLS_KEY_FILE | - | Chave TLS |
 | TLS_CA_FILE | - | CA para verificacao |
 
 ## Seguranca
@@ -132,18 +140,19 @@ make ci          # Pipeline completo
 - **PAN mascarado** em TODOS os pontos: logs, banco, stdout, Result
 - **SQL injection**: eliminado via queries parametrizadas
 - **mTLS**: suportado para comunicacao gateway
-- **crypto/rand**: usado para randomizacao no mock gateway
+- **crypto/rand**: randomizacao segura no mock gateway
 - **TLS 1.2+**: versao minima enforced
-- **scratch images**: superficie de ataque minima no Docker
+- **scratch images**: superficie de ataque minima
 - **Sem panic()**: todos os erros tratados e propagados
 
 ## Decisoes Tecnicas
 
 | Decisao | Razao |
 |---|---|
-| JSON sobre TCP (nao ISO 8583) | Simplicidade para mock; demonstra o protocolo sem lib externa |
+| Clean Architecture modular | Cada modulo extraivel como microservico |
+| pkg/ com interfaces locais | Reutilizavel sem deps internas |
+| retry com functional options | API limpa: `retry.Do(ctx, fn, retry.WithMaxAttempts(5))` |
+| JSON sobre TCP (nao ISO 8583) | Simplicidade para mock |
 | modernc.org/sqlite | Pure Go, sem CGO, habilita scratch images |
-| Manual DI (sem framework) | Explicito, debuggavel, sem magia de reflection |
-| Hand-written fakes | Transparente, sem overhead de mock framework |
-| Budget-based retry | Limita tempo total, previne cascading delays |
-| Functional options | Configuracao flexivel sem telescoping constructors |
+| Manual DI (sem framework) | Explicito, debuggavel |
+| Hand-written fakes | Transparente, sem mock framework |
