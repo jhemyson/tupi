@@ -96,7 +96,7 @@ type testHarness struct {
 	cardReader *fakeCardReader
 	validator  *fakeCardValidator
 	gateway    *fakeGateway
-	store      *fakeRepository
+	store      TransactionRepository
 	logger     *observability.FakeLogger
 	tracer     *observability.FakeTracer
 	metrics    *observability.FakeMetrics
@@ -302,5 +302,73 @@ func TestProcessTracingSpans(t *testing.T) {
 	}
 	if !h.tracer.Spans[0].Ended {
 		t.Error("span should be ended")
+	}
+}
+
+// -- Failing repository for Save-error tests --
+
+type failingRepository struct {
+	err error
+}
+
+func (r *failingRepository) Save(_ context.Context, _ entity.TransactionRecord) error {
+	return r.err
+}
+
+func (r *failingRepository) FindByID(_ context.Context, _ string) (entity.TransactionRecord, error) {
+	return entity.TransactionRecord{}, nil
+}
+
+func (r *failingRepository) List(_ context.Context) ([]entity.TransactionRecord, error) {
+	return nil, nil
+}
+
+func TestProcessSaveErrorIsLogged(t *testing.T) {
+	t.Parallel()
+	saveErr := errors.New("disk full")
+	h := newHarness(func(h *testHarness) {
+		h.store = &failingRepository{err: saveErr}
+	})
+	result, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	if err != nil {
+		t.Fatalf("transaction should succeed even if save fails: %v", err)
+	}
+	if !result.Approved {
+		t.Error("expected approved")
+	}
+
+	found := false
+	for _, entry := range h.logger.Entries {
+		if entry.Level == "error" && entry.Msg == "failed to save transaction record" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("expected log entry for save failure, got none")
+	}
+}
+
+func TestProcessValidationWithSaveErrorIsLogged(t *testing.T) {
+	t.Parallel()
+	saveErr := errors.New("disk full")
+	h := newHarness(func(h *testHarness) {
+		h.validator.err = entity.ErrInvalidPAN
+		h.store = &failingRepository{err: saveErr}
+	})
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	if err == nil {
+		t.Fatal("expected validation error")
+	}
+
+	found := false
+	for _, entry := range h.logger.Entries {
+		if entry.Level == "error" && entry.Msg == "failed to save transaction record" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Error("expected log entry for save failure on validation path")
 	}
 }

@@ -99,7 +99,7 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 		uc.logger.Warn(ctx, "card validation failed", "maskedPAN", maskedPAN, "error", err)
 		uc.metrics.RecordValidationError(ctx, "card_validation")
 
-		_ = uc.store.Save(ctx, entity.TransactionRecord{
+		if saveErr := uc.store.Save(ctx, entity.TransactionRecord{
 			ID:          txID,
 			MaskedPAN:   maskedPAN,
 			Amount:      amount,
@@ -107,7 +107,9 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 			AuthResult:  "validation_error",
 			ErrorDetail: err.Error(),
 			Timestamp:   time.Now(),
-		})
+		}); saveErr != nil {
+			uc.logger.Error(ctx, "failed to save transaction record", "txID", txID, "saveError", saveErr)
+		}
 
 		uc.metrics.RecordTransaction(ctx, "validation_error", time.Since(start).Seconds())
 		return nil, fmt.Errorf("card validation: %w", err)
@@ -152,7 +154,7 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 		span.SetError(gatewayErr)
 		uc.logger.Error(ctx, "all gateway retries exhausted", "maskedPAN", maskedPAN, "error", gatewayErr)
 
-		_ = uc.store.Save(ctx, entity.TransactionRecord{
+		if saveErr := uc.store.Save(ctx, entity.TransactionRecord{
 			ID:          txID,
 			MaskedPAN:   maskedPAN,
 			Amount:      amount,
@@ -160,7 +162,9 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 			AuthResult:  "communication_error",
 			ErrorDetail: gatewayErr.Error(),
 			Timestamp:   time.Now(),
-		})
+		}); saveErr != nil {
+			uc.logger.Error(ctx, "failed to save transaction record", "txID", txID, "saveError", saveErr)
+		}
 
 		uc.metrics.RecordTransaction(ctx, "communication_error", time.Since(start).Seconds())
 		return nil, fmt.Errorf("gateway authorization: %w", gatewayErr)
@@ -172,7 +176,7 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 		authResult = "approved"
 	}
 
-	_ = uc.store.Save(ctx, entity.TransactionRecord{
+	if saveErr := uc.store.Save(ctx, entity.TransactionRecord{
 		ID:         txID,
 		MaskedPAN:  maskedPAN,
 		Amount:     amount,
@@ -180,7 +184,9 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 		AuthResult: authResult,
 		AuthCode:   resp.AuthCode,
 		Timestamp:  time.Now(),
-	})
+	}); saveErr != nil {
+		uc.logger.Error(ctx, "failed to save transaction record", "txID", txID, "saveError", saveErr)
+	}
 
 	uc.metrics.RecordTransaction(ctx, authResult, time.Since(start).Seconds())
 
