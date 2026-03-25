@@ -1,5 +1,5 @@
 # Stage 1: Development
-FROM golang:1.22-alpine AS development
+FROM golang:1.25-alpine AS development
 RUN apk add --no-cache git make curl
 WORKDIR /workspace/app
 COPY app/go.mod app/go.sum* ./
@@ -8,7 +8,7 @@ COPY app/ .
 CMD ["go", "run", "./cmd/cli/..."]
 
 # Stage 2: Builder
-FROM golang:1.22-alpine AS builder
+FROM golang:1.25-alpine AS builder
 WORKDIR /build/app
 COPY app/go.mod app/go.sum* ./
 RUN go mod download
