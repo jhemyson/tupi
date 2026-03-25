@@ -1,4 +1,4 @@
-// Package retry provides a budget-based retry mechanism with functional options.
+// Package retry provides a budget-based retry mechanism.
 //
 // Unlike per-attempt timeouts, the budget model limits the total time
 // spent across all attempts, preventing cascading delays.
@@ -14,46 +14,52 @@ const (
 	defaultBudget      = 30 * time.Second
 )
 
-// Option configures retry behavior.
-type Option func(*config)
+// Retrier executes a function with retry logic.
+type Retrier interface {
+	Do(ctx context.Context, fn func() error) error
+}
 
-type config struct {
+type retrier struct {
 	maxAttempts int
 	budget      time.Duration
 }
 
+var _ Retrier = (*retrier)(nil)
+
+// Option configures a Retrier at construction time.
+type Option func(*retrier)
+
 // WithMaxAttempts sets the maximum number of attempts before giving up.
 func WithMaxAttempts(n int) Option {
-	return func(c *config) {
-		c.maxAttempts = n
-	}
+	return func(r *retrier) { r.maxAttempts = n }
 }
 
 // WithBudget sets the total time allowed for all attempts combined.
 func WithBudget(d time.Duration) Option {
-	return func(c *config) {
-		c.budget = d
+	return func(r *retrier) { r.budget = d }
+}
+
+// New creates a Retrier with the given options.
+// Defaults: 3 attempts, 30s budget.
+func New(opts ...Option) Retrier {
+	r := &retrier{
+		maxAttempts: defaultMaxAttempts,
+		budget:      defaultBudget,
 	}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
 }
 
 // Do executes fn with retry logic. It stops on first success, when the
 // context is cancelled, when the maximum attempts are exhausted, or when
 // the total budget runs out. Returns nil on success, or the last error.
-//
-// Defaults: 3 attempts, 30s budget. Override with WithMaxAttempts and WithBudget.
-func Do(ctx context.Context, fn func() error, opts ...Option) error {
-	cfg := config{
-		maxAttempts: defaultMaxAttempts,
-		budget:      defaultBudget,
-	}
-	for _, opt := range opts {
-		opt(&cfg)
-	}
-
-	deadline := time.Now().Add(cfg.budget)
+func (r *retrier) Do(ctx context.Context, fn func() error) error {
+	deadline := time.Now().Add(r.budget)
 	var lastErr error
 
-	for attempt := 0; attempt < cfg.maxAttempts; attempt++ {
+	for attempt := 0; attempt < r.maxAttempts; attempt++ {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -69,7 +75,7 @@ func Do(ctx context.Context, fn func() error, opts ...Option) error {
 			return nil
 		}
 
-		if attempt < cfg.maxAttempts-1 {
+		if attempt < r.maxAttempts-1 {
 			backoff := time.Duration(attempt+1) * time.Second
 			remaining := time.Until(deadline)
 			if backoff > remaining {
