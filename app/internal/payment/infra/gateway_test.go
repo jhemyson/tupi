@@ -21,10 +21,13 @@ func TestGatewayAuthorizeSuccess(t *testing.T) {
 	defer cancel()
 
 	srv := NewGatewayServer(":0", nil)
-	go func() { _ = srv.Start(ctx) }()
+	startErr := make(chan error, 1)
+	go func() { startErr <- srv.Start(ctx) }()
 
 	select {
 	case <-srv.Ready():
+	case err := <-startErr:
+		t.Fatalf("server failed to start: %v", err)
 	case <-time.After(5 * time.Second):
 		t.Fatal("server did not become ready within 5s")
 	}
