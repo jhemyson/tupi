@@ -87,11 +87,11 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 }
 
 func (c *GatewayClient) dial(ctx context.Context) (net.Conn, error) {
-	dialer := &net.Dialer{}
 	if c.tlsConfig != nil {
-		return tls.DialWithDialer(dialer, "tcp", c.addr, c.tlsConfig)
+		d := &tls.Dialer{Config: c.tlsConfig}
+		return d.DialContext(ctx, "tcp", c.addr)
 	}
-	return dialer.DialContext(ctx, "tcp", c.addr)
+	return (&net.Dialer{}).DialContext(ctx, "tcp", c.addr)
 }
 
 // GatewayServer is a mock acquiring-network gateway for testing.

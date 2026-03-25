@@ -2,6 +2,7 @@ package infra
 
 import (
 	"context"
+	"crypto/tls"
 	"testing"
 	"time"
 
@@ -69,5 +70,27 @@ func TestGatewayAuthorizeValidationError(t *testing.T) {
 	_, err := client.Authorize(context.Background(), entity.AuthRequest{})
 	if err == nil {
 		t.Error("expected validation error")
+	}
+}
+
+func TestGatewayDialRespectsContextWithTLS(t *testing.T) {
+	t.Parallel()
+
+	// Create a client with a dummy TLS config pointing to unreachable address
+	tlsConfig := &tls.Config{InsecureSkipVerify: true}
+	client := NewGatewayClient("192.0.2.1:8583", tlsConfig) // TEST-NET, unreachable
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	_, err := client.Authorize(ctx, entity.AuthRequest{
+		TransactionID: "tx-tls",
+		MaskedPAN:     "411111******1111",
+		Amount:        10.0,
+		Currency:      "BRL",
+		CVMMethod:     0x1F,
+	})
+	if err == nil {
+		t.Fatal("expected error on context timeout during TLS dial")
 	}
 }
