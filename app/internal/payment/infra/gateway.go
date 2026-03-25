@@ -101,11 +101,12 @@ type GatewayServer struct {
 	listener  net.Listener
 	mu        sync.Mutex
 	done      chan struct{}
+	ready     chan struct{}
 }
 
 // NewGatewayServer creates a new mock gateway server.
 func NewGatewayServer(addr string, tlsConfig *tls.Config) *GatewayServer {
-	return &GatewayServer{addr: addr, tlsConfig: tlsConfig, done: make(chan struct{})}
+	return &GatewayServer{addr: addr, tlsConfig: tlsConfig, done: make(chan struct{}), ready: make(chan struct{})}
 }
 
 // Start begins listening. Blocks until ctx is cancelled.
@@ -126,6 +127,7 @@ func (s *GatewayServer) Start(ctx context.Context) error {
 	s.mu.Lock()
 	s.listener = ln
 	s.mu.Unlock()
+	close(s.ready)
 
 	var wg sync.WaitGroup
 	go func() {
@@ -151,6 +153,11 @@ func (s *GatewayServer) Start(ctx context.Context) error {
 			s.handleConnection(conn)
 		}()
 	}
+}
+
+// Ready returns a channel that is closed when the server is listening.
+func (s *GatewayServer) Ready() <-chan struct{} {
+	return s.ready
 }
 
 // Addr returns the actual listener address.

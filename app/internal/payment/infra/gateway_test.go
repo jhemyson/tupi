@@ -21,7 +21,12 @@ func TestGatewayAuthorizeSuccess(t *testing.T) {
 
 	srv := NewGatewayServer(":0", nil)
 	go func() { _ = srv.Start(ctx) }()
-	time.Sleep(50 * time.Millisecond)
+
+	select {
+	case <-srv.Ready():
+	case <-time.After(5 * time.Second):
+		t.Fatal("server did not become ready within 5s")
+	}
 
 	client := NewGatewayClient(srv.Addr(), nil)
 	resp, err := client.Authorize(context.Background(), entity.AuthRequest{
