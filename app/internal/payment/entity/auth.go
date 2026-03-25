@@ -1,8 +1,6 @@
 package entity
 
-import (
-	"fmt"
-)
+import "fmt"
 
 // AuthRequest represents an authorization request sent to the acquiring gateway.
 type AuthRequest struct {
@@ -23,8 +21,8 @@ func (r *AuthRequest) Validate() error {
 	if err := validateMaskedPAN(r.MaskedPAN); err != nil {
 		return err
 	}
-	if r.Amount <= 0 {
-		return fmt.Errorf("amount must be positive: %w", ErrInvalidAmount)
+	if err := validateAmount(r.Amount); err != nil {
+		return err
 	}
 	if err := validateCurrency(r.Currency); err != nil {
 		return err

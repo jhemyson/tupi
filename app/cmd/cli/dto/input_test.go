@@ -27,22 +27,22 @@ func TestProcessTransactionInput_Validate(t *testing.T) {
 			wantErr: "card data hex is required",
 		},
 		{
-			name: "zero amount",
+			name: "empty amount",
 			input: ProcessTransactionInput{
 				CardDataHex: "5A08411111111111111F",
-				AmountStr:   "0",
+				AmountStr:   "",
 				Currency:    "BRL",
 			},
-			wantErr: "amount must be positive",
+			wantErr: "amount is required",
 		},
 		{
-			name: "negative amount",
+			name: "whitespace-only amount",
 			input: ProcessTransactionInput{
 				CardDataHex: "5A08411111111111111F",
-				AmountStr:   "-50.00",
+				AmountStr:   "   ",
 				Currency:    "BRL",
 			},
-			wantErr: "amount must not be negative",
+			wantErr: "amount is required",
 		},
 		{
 			name: "currency too short",
@@ -108,6 +108,8 @@ func TestParseAmount(t *testing.T) {
 		{name: "empty string", input: "", wantErr: true},
 		{name: "negative", input: "-1.00", wantErr: true},
 		{name: "abc", input: "abc", wantErr: true},
+		{name: "0.00 zero amount", input: "0.00", wantErr: true},
+		{name: "whitespace trimmed", input: " 100.00 ", want: 10000},
 	}
 
 	for _, tt := range tests {

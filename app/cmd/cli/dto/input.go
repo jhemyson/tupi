@@ -65,8 +65,8 @@ func (i *ProcessTransactionInput) Validate() error {
 	if i.CardDataHex == "" {
 		return fmt.Errorf("card data hex is required")
 	}
-	if _, err := i.ParseAmount(); err != nil {
-		return err
+	if strings.TrimSpace(i.AmountStr) == "" {
+		return fmt.Errorf("amount is required")
 	}
 	if len(i.Currency) != 3 {
 		return fmt.Errorf("currency must be 3 characters")
