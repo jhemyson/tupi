@@ -91,8 +91,9 @@ docker-compose -f docker/docker-compose.yml up -d --build
 cd app && go run ./cmd/gateway/... -cert ../certs/server-cert.pem -key ../certs/server-key.pem -ca ../certs/ca-cert.pem
 
 # CLI
+cd app && \
 TLS_CERT_FILE=../certs/client-cert.pem TLS_KEY_FILE=../certs/client-key.pem TLS_CA_FILE=../certs/ca-cert.pem \
-GATEWAY_ADDR=localhost:8583 cd app && go run ./cmd/cli/...
+GATEWAY_ADDR=localhost:8583 go run ./cmd/cli/...
 ```
 
 ## Testes
