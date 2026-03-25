@@ -1,0 +1,79 @@
+package infra
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/jhemyson/emv-processor/internal/payment/entity"
+	sharederrors "github.com/jhemyson/emv-processor/internal/shared/errors"
+)
+
+func newTestRepo(t *testing.T) *SQLiteRepository {
+	t.Helper()
+	repo, err := NewSQLiteRepository(":memory:")
+	if err != nil {
+		t.Fatalf("failed to create repo: %v", err)
+	}
+	t.Cleanup(func() { repo.Close() })
+	return repo
+}
+
+func TestRepoSaveAndFindByID(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	tx := entity.TransactionRecord{
+		ID: "tx-001", MaskedPAN: "411111******1111", Amount: 100.0,
+		Currency: "BRL", AuthResult: "approved", AuthCode: "ABC123", Timestamp: time.Now(),
+	}
+	if err := repo.Save(ctx, tx); err != nil {
+		t.Fatalf("save error: %v", err)
+	}
+
+	found, err := repo.FindByID(ctx, "tx-001")
+	if err != nil {
+		t.Fatalf("find error: %v", err)
+	}
+	if found.ID != "tx-001" || found.AuthResult != "approved" {
+		t.Errorf("unexpected record: %+v", found)
+	}
+}
+
+func TestRepoFindByIDNotFound(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	_, err := repo.FindByID(context.Background(), "nonexistent")
+	if !errors.Is(err, sharederrors.ErrNotFound) {
+		t.Errorf("expected ErrNotFound, got %v", err)
+	}
+}
+
+func TestRepoListOrdered(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	ctx := context.Background()
+
+	now := time.Now()
+	_ = repo.Save(ctx, entity.TransactionRecord{ID: "old", MaskedPAN: "411111******1111", Amount: 50, Currency: "BRL", AuthResult: "approved", Timestamp: now.Add(-1 * time.Hour)})
+	_ = repo.Save(ctx, entity.TransactionRecord{ID: "new", MaskedPAN: "411111******1111", Amount: 75, Currency: "BRL", AuthResult: "declined", Timestamp: now})
+
+	records, err := repo.List(ctx)
+	if err != nil {
+		t.Fatalf("list error: %v", err)
+	}
+	if len(records) != 2 || records[0].ID != "new" {
+		t.Errorf("expected newest first, got %+v", records)
+	}
+}
+
+func TestRepoSaveValidationError(t *testing.T) {
+	t.Parallel()
+	repo := newTestRepo(t)
+	err := repo.Save(context.Background(), entity.TransactionRecord{})
+	if err == nil {
+		t.Error("expected validation error")
+	}
+}

@@ -9,9 +9,9 @@ import (
 	"syscall"
 
 	"github.com/jhemyson/emv-processor/cmd/cli/dto"
-	"github.com/jhemyson/emv-processor/internal/config"
+	"github.com/jhemyson/emv-processor/config"
 	"github.com/jhemyson/emv-processor/internal/container"
-	"github.com/jhemyson/emv-processor/internal/domain/emv"
+	"github.com/jhemyson/emv-processor/internal/payment/infra"
 )
 
 func main() {
@@ -24,7 +24,7 @@ func main() {
 	}
 	defer ctr.Close()
 
-	card := emv.NewDefaultCard()
+	card := infra.NewDefaultCard()
 	tlvData := card.TLVData()
 
 	input := &dto.ProcessTransactionInput{

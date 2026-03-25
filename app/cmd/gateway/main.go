@@ -10,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/jhemyson/emv-processor/internal/adapters/gateway"
+	"github.com/jhemyson/emv-processor/internal/payment/infra"
 )
 
 func main() {
@@ -46,7 +46,7 @@ func main() {
 		}
 	}
 
-	srv := gateway.NewServer(*addr, tlsConfig)
+	srv := infra.NewGatewayServer(*addr, tlsConfig)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()

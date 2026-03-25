@@ -3,7 +3,7 @@ package dto
 import (
 	"fmt"
 
-	"github.com/jhemyson/emv-processor/internal/ports"
+	"github.com/jhemyson/emv-processor/internal/payment/entity"
 )
 
 // ProcessTransactionOutput holds the output data from processing a transaction.
@@ -16,7 +16,7 @@ type ProcessTransactionOutput struct {
 }
 
 // NewProcessTransactionOutput creates an output DTO from a TransactionResult.
-func NewProcessTransactionOutput(result *ports.TransactionResult) *ProcessTransactionOutput {
+func NewProcessTransactionOutput(result *entity.TransactionResult) *ProcessTransactionOutput {
 	return &ProcessTransactionOutput{
 		TransactionID: result.ID,
 		Approved:      result.Approved,

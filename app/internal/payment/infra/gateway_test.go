@@ -1,0 +1,68 @@
+package infra
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/jhemyson/emv-processor/internal/payment/entity"
+	"github.com/jhemyson/emv-processor/internal/payment/usecase"
+)
+
+func TestGatewayClientImplementsInterface(t *testing.T) {
+	var _ usecase.Gateway = (*GatewayClient)(nil)
+}
+
+func TestGatewayAuthorizeSuccess(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	srv := NewGatewayServer(":0", nil)
+	go func() { _ = srv.Start(ctx) }()
+	time.Sleep(50 * time.Millisecond)
+
+	client := NewGatewayClient(srv.Addr(), nil)
+	resp, err := client.Authorize(context.Background(), entity.AuthRequest{
+		TransactionID: "tx-001",
+		MaskedPAN:     "411111******1111",
+		Amount:        100.0,
+		Currency:      "BRL",
+		CVMMethod:     0x1F,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.ResponseCode == "" {
+		t.Error("expected response code")
+	}
+}
+
+func TestGatewayAuthorizeContextTimeout(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 1*time.Nanosecond)
+	defer cancel()
+	time.Sleep(1 * time.Millisecond)
+
+	client := NewGatewayClient("localhost:99999", nil)
+	_, err := client.Authorize(ctx, entity.AuthRequest{
+		TransactionID: "tx-002",
+		MaskedPAN:     "411111******1111",
+		Amount:        50.0,
+		Currency:      "BRL",
+	})
+	if err == nil {
+		t.Error("expected error on timeout")
+	}
+}
+
+func TestGatewayAuthorizeValidationError(t *testing.T) {
+	t.Parallel()
+	client := NewGatewayClient("localhost:0", nil)
+	_, err := client.Authorize(context.Background(), entity.AuthRequest{})
+	if err == nil {
+		t.Error("expected validation error")
+	}
+}

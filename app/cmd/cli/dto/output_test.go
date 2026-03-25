@@ -4,11 +4,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jhemyson/emv-processor/internal/ports"
+	"github.com/jhemyson/emv-processor/internal/payment/entity"
 )
 
 func TestNewProcessTransactionOutput(t *testing.T) {
-	result := &ports.TransactionResult{
+	result := &entity.TransactionResult{
 		ID:        "txn-123",
 		Approved:  true,
 		Reason:    "approved by issuer",
