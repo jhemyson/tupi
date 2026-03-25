@@ -32,14 +32,15 @@ func TestGatewayAuthorizeSuccess(t *testing.T) {
 		t.Fatal("server did not become ready within 5s")
 	}
 
-	client := NewGatewayClient(srv.Addr(), nil)
+	card := NewDefaultCard()
+	client := NewGatewayClient(srv.Addr(), nil, NewSequentialSTAN())
 	resp, err := client.Authorize(context.Background(), entity.AuthRequest{
 		TransactionID: "tx-001",
 		MaskedPAN:     "411111******1111",
 		Amount:        10000,
 		Currency:      "BRL",
 		CVMMethod:     0x1F,
-		EMVData:       []byte{0x5A, 0x08},
+		EMVData:       card.TLVData(),
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -56,14 +57,15 @@ func TestGatewayAuthorizeContextTimeout(t *testing.T) {
 	defer cancel()
 	time.Sleep(1 * time.Millisecond)
 
-	client := NewGatewayClient("localhost:99999", nil)
+	card := NewDefaultCard()
+	client := NewGatewayClient("localhost:99999", nil, NewSequentialSTAN())
 	_, err := client.Authorize(ctx, entity.AuthRequest{
 		TransactionID: "tx-002",
 		MaskedPAN:     "411111******1111",
 		Amount:        5000,
 		Currency:      "BRL",
 		CVMMethod:     0x1F,
-		EMVData:       []byte{0x5A, 0x08},
+		EMVData:       card.TLVData(),
 	})
 	if err == nil {
 		t.Error("expected error on timeout")
@@ -72,7 +74,7 @@ func TestGatewayAuthorizeContextTimeout(t *testing.T) {
 
 func TestGatewayAuthorizeValidationError(t *testing.T) {
 	t.Parallel()
-	client := NewGatewayClient("localhost:0", nil)
+	client := NewGatewayClient("localhost:0", nil, NewSequentialSTAN())
 	_, err := client.Authorize(context.Background(), entity.AuthRequest{})
 	if err == nil {
 		t.Error("expected validation error")
@@ -82,9 +84,10 @@ func TestGatewayAuthorizeValidationError(t *testing.T) {
 func TestGatewayDialRespectsContextWithTLS(t *testing.T) {
 	t.Parallel()
 
+	card := NewDefaultCard()
 	// Create a client with a dummy TLS config pointing to unreachable address
 	tlsConfig := &tls.Config{InsecureSkipVerify: true}
-	client := NewGatewayClient("192.0.2.1:8583", tlsConfig) // TEST-NET, unreachable
+	client := NewGatewayClient("192.0.2.1:8583", tlsConfig, NewSequentialSTAN())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
@@ -95,7 +98,7 @@ func TestGatewayDialRespectsContextWithTLS(t *testing.T) {
 		Amount:        1000,
 		Currency:      "BRL",
 		CVMMethod:     0x1F,
-		EMVData:       []byte{0x5A, 0x08},
+		EMVData:       card.TLVData(),
 	})
 	if err == nil {
 		t.Fatal("expected error on context timeout during TLS dial")

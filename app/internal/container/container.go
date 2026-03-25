@@ -36,7 +36,7 @@ func New(cfg *config.Config) (*Container, error) {
 		}
 	}
 
-	gw := infra.NewGatewayClient(cfg.GatewayAddr, tlsConfig)
+	gw := infra.NewGatewayClient(cfg.GatewayAddr, tlsConfig, infra.NewSequentialSTAN())
 	cardReader := infra.NewCardReader()
 	panValidator := infra.NewPANValidator()
 	expiryValidator := infra.NewExpiryValidator()

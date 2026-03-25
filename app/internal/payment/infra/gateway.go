@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"math/big"
 	"net"
@@ -15,43 +14,46 @@ import (
 
 	"github.com/jhemyson/emv-processor/internal/payment/entity"
 	"github.com/jhemyson/emv-processor/internal/payment/usecase"
+	"github.com/jhemyson/emv-processor/pkg/iso8583"
 )
 
 var _ usecase.Gateway = (*GatewayClient)(nil)
 
-// RequestMessage is the wire-format request sent over the gateway protocol.
-type RequestMessage struct {
-	MTI        string  `json:"mti"`
-	PAN        string  `json:"pan"`
-	Amount     int64   `json:"amount"`
-	Currency   string  `json:"currency"`
-	STAN       string  `json:"stan"`
-	TerminalID string  `json:"terminal_id"`
-}
-
-// ResponseMessage is the wire-format response returned by the gateway server.
-type ResponseMessage struct {
-	MTI          string `json:"mti"`
-	ResponseCode string `json:"response_code"`
-	AuthCode     string `json:"auth_code"`
-}
-
 // GatewayClient communicates with an acquiring network using a
-// length-prefixed (2-byte big-endian) JSON protocol over TCP or TLS.
+// length-prefixed (2-byte big-endian) ISO 8583 binary protocol over TCP or TLS.
 type GatewayClient struct {
 	addr      string
 	tlsConfig *tls.Config
+	stan      *SequentialSTAN
 }
 
 // NewGatewayClient creates a new gateway client. Pass nil tlsConfig for plain TCP.
-func NewGatewayClient(addr string, tlsConfig *tls.Config) *GatewayClient {
-	return &GatewayClient{addr: addr, tlsConfig: tlsConfig}
+func NewGatewayClient(addr string, tlsConfig *tls.Config, stan *SequentialSTAN) *GatewayClient {
+	return &GatewayClient{addr: addr, tlsConfig: tlsConfig, stan: stan}
 }
 
 // Authorize sends an authorization request and returns the response.
 func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (entity.AuthResponse, error) {
 	if err := req.Validate(); err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client: %w", err)
+	}
+
+	// Extract real PAN from EMV TLV data — NEVER log this value.
+	realPAN, err := extractPANFromTLV(req.EMVData)
+	if err != nil {
+		return entity.AuthResponse{}, fmt.Errorf("gateway client extract PAN: %w", err)
+	}
+
+	stan := c.stan.Next()
+
+	msg, err := iso8583.NewAuthRequest(realPAN, req.Amount, req.Currency, stan, time.Now())
+	if err != nil {
+		return entity.AuthResponse{}, fmt.Errorf("gateway client build request: %w", err)
+	}
+
+	payload, err := iso8583.Marshal(msg)
+	if err != nil {
+		return entity.AuthResponse{}, fmt.Errorf("gateway client marshal: %w", err)
 	}
 
 	conn, err := c.dial(ctx)
@@ -66,23 +68,24 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 		}
 	}
 
-	wireReq := RequestMessage{
-		MTI: "0100", PAN: req.MaskedPAN, Amount: req.Amount,
-		Currency: req.Currency, STAN: req.TransactionID, TerminalID: "TERM001",
-	}
-	if err := sendMsg(conn, wireReq); err != nil {
+	if err := sendBinaryMsg(conn, payload); err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client send: %w", err)
 	}
 
-	var wireResp ResponseMessage
-	if err := receiveMsg(conn, &wireResp); err != nil {
+	respPayload, err := receiveBinaryMsg(conn)
+	if err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client receive: %w", err)
 	}
 
+	responseCode, authCode, err := iso8583.ParseAuthResponse(respPayload)
+	if err != nil {
+		return entity.AuthResponse{}, fmt.Errorf("gateway client parse response: %w", err)
+	}
+
 	resp := entity.AuthResponse{
-		Approved:     wireResp.ResponseCode == "00",
-		ResponseCode: wireResp.ResponseCode,
-		AuthCode:     wireResp.AuthCode,
+		Approved:     responseCode == "00",
+		ResponseCode: responseCode,
+		AuthCode:     authCode,
 	}
 	if err := resp.Validate(); err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client invalid response: %w", err)
@@ -179,53 +182,57 @@ func (s *GatewayServer) handleConnection(conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
 
-	var length uint16
-	if err := binary.Read(conn, binary.BigEndian, &length); err != nil {
-		return
-	}
-	payload := make([]byte, length)
-	if _, err := readFull(conn, payload); err != nil {
+	payload, err := receiveBinaryMsg(conn)
+	if err != nil {
 		return
 	}
 
-	var req RequestMessage
-	if err := json.Unmarshal(payload, &req); err != nil {
+	reqMsg, err := iso8583.Unmarshal(payload)
+	if err != nil || reqMsg.MTI != "0100" {
 		return
 	}
 
-	resp := ResponseMessage{MTI: "0110", ResponseCode: randomResponseCode(), AuthCode: randomAuthCode()}
-	respBytes, _ := json.Marshal(resp)
-	var respLen [2]byte
-	binary.BigEndian.PutUint16(respLen[:], uint16(len(respBytes)))
-	_, _ = conn.Write(respLen[:])
-	_, _ = conn.Write(respBytes)
+	respCode := randomResponseCode()
+	authCode := randomAuthCode()
+
+	respMsg := &iso8583.Message{
+		MTI: "0110",
+		Fields: map[int][]byte{
+			38: []byte(authCode),
+			39: []byte(respCode),
+		},
+	}
+
+	respPayload, err := iso8583.Marshal(respMsg)
+	if err != nil {
+		return
+	}
+
+	_ = sendBinaryMsg(conn, respPayload)
 }
 
-// Wire helpers
-func sendMsg(conn net.Conn, v any) error {
-	data, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
+// Binary wire helpers
+
+func sendBinaryMsg(conn net.Conn, data []byte) error {
 	var length [2]byte
 	binary.BigEndian.PutUint16(length[:], uint16(len(data)))
 	if _, err := conn.Write(length[:]); err != nil {
 		return err
 	}
-	_, err = conn.Write(data)
+	_, err := conn.Write(data)
 	return err
 }
 
-func receiveMsg(conn net.Conn, v any) error {
+func receiveBinaryMsg(conn net.Conn) ([]byte, error) {
 	var length uint16
 	if err := binary.Read(conn, binary.BigEndian, &length); err != nil {
-		return err
+		return nil, err
 	}
 	payload := make([]byte, length)
 	if _, err := readFull(conn, payload); err != nil {
-		return err
+		return nil, err
 	}
-	return json.Unmarshal(payload, v)
+	return payload, nil
 }
 
 func readFull(conn net.Conn, buf []byte) (int, error) {
