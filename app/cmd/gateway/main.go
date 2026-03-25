@@ -14,10 +14,10 @@ import (
 )
 
 func main() {
-	addr := flag.String("addr", ":8583", "listen address")
-	certFile := flag.String("cert", "", "TLS certificate file")
-	keyFile := flag.String("key", "", "TLS key file")
-	caFile := flag.String("ca", "", "CA certificate file for client verification")
+	addr := flag.String("addr", envOrDefault("GATEWAY_ADDR", ":8583"), "listen address")
+	certFile := flag.String("cert", os.Getenv("TLS_CERT_FILE"), "TLS certificate file")
+	keyFile := flag.String("key", os.Getenv("TLS_KEY_FILE"), "TLS key file")
+	caFile := flag.String("ca", os.Getenv("TLS_CA_FILE"), "CA certificate file for client verification")
 	flag.Parse()
 
 	var tlsConfig *tls.Config
@@ -56,4 +56,11 @@ func main() {
 		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+func envOrDefault(key, defaultVal string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return defaultVal
 }
