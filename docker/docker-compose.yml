@@ -1,0 +1,53 @@
+version: "3.8"
+
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: gateway
+    ports:
+      - "8583:8583"
+    volumes:
+      - ../certs:/certs:ro
+    environment:
+      - TLS_CERT_FILE=/certs/server-cert.pem
+      - TLS_KEY_FILE=/certs/server-key.pem
+      - TLS_CA_FILE=/certs/ca-cert.pem
+
+  cli:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: cli
+    depends_on:
+      - gateway
+    volumes:
+      - ../certs:/certs:ro
+    environment:
+      - GATEWAY_ADDR=gateway:8583
+      - TLS_CERT_FILE=/certs/client-cert.pem
+      - TLS_KEY_FILE=/certs/client-key.pem
+      - TLS_CA_FILE=/certs/ca-cert.pem
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.54
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
