@@ -61,18 +61,23 @@ func ToRawString(data []byte) string {
 }
 
 // PanToBCD converts a PAN digit string to BCD-encoded bytes.
-// If the PAN has an odd number of digits, it is left-padded with a zero.
+// If the PAN has an odd number of digits, it is right-padded with 0xF.
 func PanToBCD(pan string) []byte {
-	if len(pan)%2 != 0 {
-		pan = "0" + pan
-	}
+	padded := len(pan)%2 != 0
+	size := (len(pan) + 1) / 2
+	result := make([]byte, size)
 
-	result := make([]byte, len(pan)/2)
-	for i := 0; i < len(pan); i += 2 {
+	for i := 0; i < len(pan)-1; i += 2 {
 		high := pan[i] - '0'
 		low := pan[i+1] - '0'
 		result[i/2] = (high << 4) | low
 	}
+
+	if padded {
+		last := pan[len(pan)-1] - '0'
+		result[size-1] = (last << 4) | 0x0F
+	}
+
 	return result
 }
 

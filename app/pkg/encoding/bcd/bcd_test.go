@@ -49,7 +49,12 @@ func TestPanToBCD(t *testing.T) {
 		want []byte
 	}{
 		{name: "16 digit", pan: "4111111111111111", want: []byte{0x41, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11}},
-		{name: "odd digits padded", pan: "123", want: []byte{0x01, 0x23}},
+		{name: "13 digit", pan: "1234567890123", want: []byte{0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x3F}},
+		{name: "15 digit", pan: "123456789012345", want: []byte{0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x34, 0x5F}},
+		{name: "17 digit", pan: "12345678901234567", want: []byte{0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x34, 0x56, 0x7F}},
+		{name: "19 digit", pan: "1234567890123456789", want: []byte{0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x34, 0x56, 0x78, 0x9F}},
+		{name: "14 digit even", pan: "12345678901234", want: []byte{0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x34}},
+		{name: "18 digit even", pan: "123456789012345678", want: []byte{0x12, 0x34, 0x56, 0x78, 0x90, 0x12, 0x34, 0x56, 0x78}},
 	}
 
 	for _, tt := range tests {
@@ -119,10 +124,25 @@ func TestToRawString(t *testing.T) {
 
 func TestRoundtripPanBCD(t *testing.T) {
 	t.Parallel()
-	pan := "4111111111111111"
-	encoded := PanToBCD(pan)
-	decoded := ToRawString(encoded)
-	if decoded != pan {
-		t.Errorf("roundtrip: %q → %X → %q", pan, encoded, decoded)
+
+	pans := []string{
+		"1234567890123",       // 13 digits
+		"12345678901234",      // 14 digits
+		"123456789012345",     // 15 digits
+		"4111111111111111",    // 16 digits
+		"12345678901234567",   // 17 digits
+		"123456789012345678",  // 18 digits
+		"1234567890123456789", // 19 digits
+	}
+
+	for _, pan := range pans {
+		t.Run(pan, func(t *testing.T) {
+			t.Parallel()
+			encoded := PanToBCD(pan)
+			decoded := ToString(encoded)
+			if decoded != pan {
+				t.Errorf("roundtrip failed: %q → %X → %q", pan, encoded, decoded)
+			}
+		})
 	}
 }
