@@ -25,17 +25,21 @@ func NewCardReader() *CardReaderImpl {
 // ReadCard parses TLV-encoded chip data and extracts PAN (tag 5A),
 // expiry date (tag 5F24), and CVM results (tag 9F34).
 func (r *CardReaderImpl) ReadCard(tlvData []byte) (*entity.CardData, error) {
+	// Reuse ExtractPAN for tag 5A to avoid duplicating TLV extraction logic.
+	pan, err := ExtractPAN(tlvData)
+	if err != nil {
+		return nil, err
+	}
+
 	elements, err := r.parser.Parse(tlvData)
 	if err != nil {
 		return nil, err
 	}
 
-	var panValue, expiryValue, cvmValue []byte
+	var expiryValue, cvmValue []byte
 
 	for _, elem := range elements {
 		switch {
-		case len(elem.Tag) == 1 && elem.Tag[0] == 0x5A:
-			panValue = elem.Value
 		case len(elem.Tag) == 2 && elem.Tag[0] == 0x5F && elem.Tag[1] == 0x24:
 			expiryValue = elem.Value
 		case len(elem.Tag) == 2 && elem.Tag[0] == 0x9F && elem.Tag[1] == 0x34:
@@ -43,17 +47,12 @@ func (r *CardReaderImpl) ReadCard(tlvData []byte) (*entity.CardData, error) {
 		}
 	}
 
-	if panValue == nil {
-		return nil, fmt.Errorf("%w: missing tag 5A (PAN)", entity.ErrInvalidTag)
-	}
 	if expiryValue == nil {
 		return nil, fmt.Errorf("%w: missing tag 5F24 (expiry date)", entity.ErrInvalidTag)
 	}
 	if cvmValue == nil {
 		return nil, fmt.Errorf("%w: missing tag 9F34 (CVM results)", entity.ErrInvalidTag)
 	}
-
-	pan := bcd.ToString(panValue)
 
 	expiry, err := bcd.ToExpiry(expiryValue)
 	if err != nil {

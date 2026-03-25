@@ -24,11 +24,11 @@ var _ usecase.Gateway = (*GatewayClient)(nil)
 type GatewayClient struct {
 	addr      string
 	tlsConfig *tls.Config
-	stan      *SequentialSTAN
+	stan      STANGenerator
 }
 
 // NewGatewayClient creates a new gateway client. Pass nil tlsConfig for plain TCP.
-func NewGatewayClient(addr string, tlsConfig *tls.Config, stan *SequentialSTAN) *GatewayClient {
+func NewGatewayClient(addr string, tlsConfig *tls.Config, stan STANGenerator) *GatewayClient {
 	return &GatewayClient{addr: addr, tlsConfig: tlsConfig, stan: stan}
 }
 
@@ -39,7 +39,7 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 	}
 
 	// Extract real PAN from EMV TLV data — NEVER log this value.
-	realPAN, err := extractPANFromTLV(req.EMVData)
+	realPAN, err := ExtractPAN(req.EMVData)
 	if err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client extract PAN: %w", err)
 	}
@@ -214,6 +214,9 @@ func (s *GatewayServer) handleConnection(conn net.Conn) {
 // Binary wire helpers
 
 func sendBinaryMsg(conn net.Conn, data []byte) error {
+	if len(data) > 65535 {
+		return fmt.Errorf("message too large: %d bytes (max 65535)", len(data))
+	}
 	var length [2]byte
 	binary.BigEndian.PutUint16(length[:], uint16(len(data)))
 	if _, err := conn.Write(length[:]); err != nil {

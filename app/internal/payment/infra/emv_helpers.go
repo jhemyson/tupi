@@ -8,8 +8,8 @@ import (
 	"github.com/jhemyson/emv-processor/pkg/encoding/bcd"
 )
 
-// extractPANFromTLV parses TLV data and extracts the PAN from tag 5A.
-func extractPANFromTLV(tlvData []byte) (string, error) {
+// ExtractPAN parses TLV data and extracts the PAN from tag 5A.
+func ExtractPAN(tlvData []byte) (string, error) {
 	parser := tlv.NewParser()
 	elements, err := parser.Parse(tlvData)
 	if err != nil {
