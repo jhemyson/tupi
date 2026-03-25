@@ -1,0 +1,9 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    queries: "internal/adapters/storage/queries"
+    schema: "internal/adapters/storage/schema"
+    gen:
+      go:
+        package: "storage"
+        out: "internal/adapters/storage"
