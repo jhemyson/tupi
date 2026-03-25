@@ -1,7 +1,59 @@
 package main
 
-import "fmt"
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/jhemyson/emv-processor/internal/adapters/gateway"
+)
 
 func main() {
-	fmt.Println("EMV Processor - Mock Acquiring Gateway")
+	addr := flag.String("addr", ":8583", "listen address")
+	certFile := flag.String("cert", "", "TLS certificate file")
+	keyFile := flag.String("key", "", "TLS key file")
+	caFile := flag.String("ca", "", "CA certificate file for client verification")
+	flag.Parse()
+
+	var tlsConfig *tls.Config
+	if *certFile != "" && *keyFile != "" {
+		cert, err := tls.LoadX509KeyPair(*certFile, *keyFile)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "failed to load certificate: %v\n", err)
+			os.Exit(1)
+		}
+
+		tlsConfig = &tls.Config{
+			Certificates: []tls.Certificate{cert},
+			MinVersion:   tls.VersionTLS12,
+		}
+
+		if *caFile != "" {
+			caCert, err := os.ReadFile(*caFile)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "failed to read CA: %v\n", err)
+				os.Exit(1)
+			}
+			pool := x509.NewCertPool()
+			pool.AppendCertsFromPEM(caCert)
+			tlsConfig.ClientCAs = pool
+			tlsConfig.ClientAuth = tls.RequireAndVerifyClientCert
+		}
+	}
+
+	srv := gateway.NewServer(*addr, tlsConfig)
+
+	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer cancel()
+
+	fmt.Printf("Gateway listening on %s\n", *addr)
+	if err := srv.Start(ctx); err != nil {
+		fmt.Fprintf(os.Stderr, "server error: %v\n", err)
+		os.Exit(1)
+	}
 }

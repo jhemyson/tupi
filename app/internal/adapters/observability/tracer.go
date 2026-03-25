@@ -26,6 +26,6 @@ type noopSpan struct{}
 
 var _ ports.Span = (*noopSpan)(nil)
 
-func (s *noopSpan) End()                              {}
-func (s *noopSpan) SetError(_ error)                  {}
+func (s *noopSpan) End()                            {}
+func (s *noopSpan) SetError(_ error)                {}
 func (s *noopSpan) SetAttribute(_ string, _ string) {}
