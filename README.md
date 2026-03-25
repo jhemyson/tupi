@@ -58,7 +58,7 @@ container/ + cmd/ (wiring)
 
 ## Stack
 
-- **Go 1.22+** com modules
+- **Go 1.25+** com modules
 - **SQLite** via modernc.org/sqlite (pure Go, sem CGO)
 - **slog** para logging estruturado (JSON)
 - **Docker** multi-stage com scratch images
@@ -129,7 +129,7 @@ make ci          # Pipeline completo
 |---|---|---|
 | GATEWAY_ADDR | localhost:8583 | Endereco do gateway |
 | DATABASE_PATH | transactions.db | Caminho do SQLite |
-| GATEWAY_TIMEOUT | 30s | Timeout total gateway |
+| GATEWAY_TIMEOUT | 30s | Timeout por tentativa de gateway |
 | MAX_RETRIES | 3 | Tentativas de retry |
 | LOG_LEVEL | info | Nivel de log |
 | TLS_CERT_FILE | - | Certificado TLS |
