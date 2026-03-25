@@ -23,7 +23,7 @@ var _ usecase.Gateway = (*GatewayClient)(nil)
 type RequestMessage struct {
 	MTI        string  `json:"mti"`
 	PAN        string  `json:"pan"`
-	Amount     float64 `json:"amount"`
+	Amount     int64   `json:"amount"`
 	Currency   string  `json:"currency"`
 	STAN       string  `json:"stan"`
 	TerminalID string  `json:"terminal_id"`
@@ -79,11 +79,16 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 		return entity.AuthResponse{}, fmt.Errorf("gateway client receive: %w", err)
 	}
 
-	return entity.AuthResponse{
+	resp := entity.AuthResponse{
 		Approved:     wireResp.ResponseCode == "00",
 		ResponseCode: wireResp.ResponseCode,
 		AuthCode:     wireResp.AuthCode,
-	}, nil
+	}
+	if err := resp.Validate(); err != nil {
+		return entity.AuthResponse{}, fmt.Errorf("gateway client invalid response: %w", err)
+	}
+
+	return resp, nil
 }
 
 func (c *GatewayClient) dial(ctx context.Context) (net.Conn, error) {

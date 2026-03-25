@@ -22,6 +22,11 @@ func TestCardDataValidate(t *testing.T) {
 			wantErr: false,
 		},
 		{
+			name:    "blank PAN",
+			card:    CardData{PAN: "   ", ExpiryDate: time.Now()},
+			wantErr: true,
+		},
+		{
 			name:    "missing PAN",
 			card:    CardData{ExpiryDate: time.Now()},
 			wantErr: true,
@@ -53,9 +58,10 @@ func TestAuthRequestValidate(t *testing.T) {
 	valid := AuthRequest{
 		TransactionID: "tx-001",
 		MaskedPAN:     "411111******1111",
-		Amount:        100.00,
+		Amount:        10000,
 		Currency:      "BRL",
 		CVMMethod:     0x1F,
+		EMVData:       []byte{0x5A, 0x08},
 	}
 
 	tests := []struct {
@@ -98,6 +104,16 @@ func TestAuthRequestValidate(t *testing.T) {
 			modify:  func(r AuthRequest) AuthRequest { r.Currency = "US"; return r },
 			wantErr: true,
 		},
+		{
+			name:    "missing CVM method",
+			modify:  func(r AuthRequest) AuthRequest { r.CVMMethod = 0x00; return r },
+			wantErr: true,
+		},
+		{
+			name:    "missing EMV data",
+			modify:  func(r AuthRequest) AuthRequest { r.EMVData = nil; return r },
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -133,6 +149,26 @@ func TestAuthResponseValidate(t *testing.T) {
 			resp:    AuthResponse{Approved: true},
 			wantErr: true,
 		},
+		{
+			name:    "response code must be 2 characters",
+			resp:    AuthResponse{Approved: false, ResponseCode: "005"},
+			wantErr: true,
+		},
+		{
+			name:    "approved requires auth code",
+			resp:    AuthResponse{Approved: true, ResponseCode: "00"},
+			wantErr: true,
+		},
+		{
+			name:    "approved requires code 00",
+			resp:    AuthResponse{Approved: true, ResponseCode: "05", AuthCode: "ABC123"},
+			wantErr: true,
+		},
+		{
+			name:    "declined cannot use code 00",
+			resp:    AuthResponse{Approved: false, ResponseCode: "00"},
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -155,9 +191,10 @@ func TestTransactionRecordValidate(t *testing.T) {
 	valid := TransactionRecord{
 		ID:         "tx-001",
 		MaskedPAN:  "411111******1111",
-		Amount:     100.00,
+		Amount:     10000,
 		Currency:   "BRL",
 		AuthResult: "approved",
+		AuthCode:   "ABC123",
 		Timestamp:  time.Now(),
 	}
 
@@ -196,6 +233,56 @@ func TestTransactionRecordValidate(t *testing.T) {
 			modify:  func(r TransactionRecord) TransactionRecord { r.AuthResult = ""; return r },
 			wantErr: true,
 		},
+		{
+			name:    "invalid currency",
+			modify:  func(r TransactionRecord) TransactionRecord { r.Currency = "BR"; return r },
+			wantErr: true,
+		},
+		{
+			name:    "missing timestamp",
+			modify:  func(r TransactionRecord) TransactionRecord { r.Timestamp = time.Time{}; return r },
+			wantErr: true,
+		},
+		{
+			name:    "unsupported auth result",
+			modify:  func(r TransactionRecord) TransactionRecord { r.AuthResult = "pending"; return r },
+			wantErr: true,
+		},
+		{
+			name:    "approved requires auth code",
+			modify:  func(r TransactionRecord) TransactionRecord { r.AuthCode = ""; return r },
+			wantErr: true,
+		},
+		{
+			name: "validation error requires detail",
+			modify: func(r TransactionRecord) TransactionRecord {
+				r.AuthResult = "validation_error"
+				r.AuthCode = ""
+				r.ErrorDetail = ""
+				return r
+			},
+			wantErr: true,
+		},
+		{
+			name: "communication error requires detail",
+			modify: func(r TransactionRecord) TransactionRecord {
+				r.AuthResult = "communication_error"
+				r.AuthCode = ""
+				r.ErrorDetail = ""
+				return r
+			},
+			wantErr: true,
+		},
+		{
+			name: "valid communication error",
+			modify: func(r TransactionRecord) TransactionRecord {
+				r.AuthResult = "communication_error"
+				r.AuthCode = ""
+				r.ErrorDetail = "timeout"
+				return r
+			},
+			wantErr: false,
+		},
 	}
 
 	for _, tt := range tests {
@@ -222,18 +309,43 @@ func TestTransactionResultValidate(t *testing.T) {
 		wantErr bool
 	}{
 		{
-			name:    "valid result",
-			result:  TransactionResult{ID: "tx-001", MaskedPAN: "411111******1111"},
+			name:    "valid approved result",
+			result:  TransactionResult{ID: "tx-001", MaskedPAN: "411111******1111", Approved: true, Reason: "00", AuthCode: "ABC123"},
+			wantErr: false,
+		},
+		{
+			name:    "valid declined result",
+			result:  TransactionResult{ID: "tx-001", MaskedPAN: "411111******1111", Approved: false, Reason: "05"},
 			wantErr: false,
 		},
 		{
 			name:    "missing ID",
-			result:  TransactionResult{MaskedPAN: "411111******1111"},
+			result:  TransactionResult{MaskedPAN: "411111******1111", Reason: "05"},
 			wantErr: true,
 		},
 		{
 			name:    "missing masked PAN",
-			result:  TransactionResult{ID: "tx-001"},
+			result:  TransactionResult{ID: "tx-001", Reason: "05"},
+			wantErr: true,
+		},
+		{
+			name:    "missing reason",
+			result:  TransactionResult{ID: "tx-001", MaskedPAN: "411111******1111"},
+			wantErr: true,
+		},
+		{
+			name:    "approved requires auth code",
+			result:  TransactionResult{ID: "tx-001", MaskedPAN: "411111******1111", Approved: true, Reason: "00"},
+			wantErr: true,
+		},
+		{
+			name:    "approved requires response code 00",
+			result:  TransactionResult{ID: "tx-001", MaskedPAN: "411111******1111", Approved: true, Reason: "05", AuthCode: "ABC123"},
+			wantErr: true,
+		},
+		{
+			name:    "declined cannot use response code 00",
+			result:  TransactionResult{ID: "tx-001", MaskedPAN: "411111******1111", Approved: false, Reason: "00"},
 			wantErr: true,
 		},
 	}
@@ -257,7 +369,17 @@ func TestSentinelErrors(t *testing.T) {
 
 	t.Run("validation errors wrap shared ErrValidation", func(t *testing.T) {
 		t.Parallel()
-		validationErrors := []error{ErrInvalidPAN, ErrLuhnFailed, ErrExpiredCard, ErrUnsupportedCVM}
+		validationErrors := []error{
+			ErrInvalidPAN,
+			ErrLuhnFailed,
+			ErrExpiredCard,
+			ErrUnsupportedCVM,
+			ErrInvalidAmount,
+			ErrInvalidExpiryDate,
+			ErrInvalidEMVData,
+			ErrInvalidTransactionState,
+			ErrInconsistentAuthResponse,
+		}
 		for _, err := range validationErrors {
 			if !errors.Is(err, sharederrors.ErrValidation) {
 				t.Errorf("expected %v to wrap ErrValidation", err)

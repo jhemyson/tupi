@@ -133,7 +133,7 @@ func newHarness(opts ...func(*testHarness)) *testHarness {
 func TestProcessApproved(t *testing.T) {
 	t.Parallel()
 	h := newHarness()
-	result, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	result, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestProcessDeclined(t *testing.T) {
 	h := newHarness(func(h *testHarness) {
 		h.gateway.alwaysApprove = false
 	})
-	result, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	result, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestProcessInvalidPAN(t *testing.T) {
 	h := newHarness(func(h *testHarness) {
 		h.validator.err = entity.ErrInvalidPAN
 	})
-	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -193,7 +193,7 @@ func TestProcessExpiredCard(t *testing.T) {
 	h := newHarness(func(h *testHarness) {
 		h.validator.err = entity.ErrExpiredCard
 	})
-	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -210,7 +210,7 @@ func TestProcessInvalidCVM(t *testing.T) {
 	h := newHarness(func(h *testHarness) {
 		h.validator.err = entity.ErrUnsupportedCVM
 	})
-	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -222,7 +222,7 @@ func TestProcessMalformedTLV(t *testing.T) {
 		h.cardReader.err = entity.ErrMalformedTLV
 		h.cardReader.cardData = nil
 	})
-	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -237,9 +237,15 @@ func TestProcessGatewayTimeout(t *testing.T) {
 	h := newHarness(func(h *testHarness) {
 		h.gateway.simulateTimeout = true
 	})
-	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error")
+	}
+	h.gateway.mu.Lock()
+	calls := len(h.gateway.calls)
+	h.gateway.mu.Unlock()
+	if calls != 2 {
+		t.Errorf("expected 2 gateway attempts, got %d", calls)
 	}
 	records, _ := h.store.List(context.Background())
 	if len(records) != 1 || records[0].AuthResult != "communication_error" {
@@ -250,7 +256,7 @@ func TestProcessGatewayTimeout(t *testing.T) {
 func TestProcessMaskedPANAlwaysContainsAsterisks(t *testing.T) {
 	t.Parallel()
 	h := newHarness()
-	result, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	result, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -262,7 +268,7 @@ func TestProcessMaskedPANAlwaysContainsAsterisks(t *testing.T) {
 func TestProcessLoggerNeverContainsFullPAN(t *testing.T) {
 	t.Parallel()
 	h := newHarness()
-	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	fullPAN := "4111111111111111"
 	for _, entry := range h.logger.Entries {
 		for _, arg := range entry.Args {
@@ -276,7 +282,7 @@ func TestProcessLoggerNeverContainsFullPAN(t *testing.T) {
 func TestProcessMetricsRecorded(t *testing.T) {
 	t.Parallel()
 	h := newHarness()
-	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if len(h.metrics.Transactions) != 1 {
 		t.Errorf("expected 1 transaction metric, got %d", len(h.metrics.Transactions))
 	}
@@ -287,7 +293,7 @@ func TestProcessValidationErrorMetrics(t *testing.T) {
 	h := newHarness(func(h *testHarness) {
 		h.validator.err = errors.New("validation failed")
 	})
-	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if len(h.metrics.ValidationErrors) != 1 {
 		t.Errorf("expected 1 validation error metric, got %d", len(h.metrics.ValidationErrors))
 	}
@@ -296,7 +302,7 @@ func TestProcessValidationErrorMetrics(t *testing.T) {
 func TestProcessTracingSpans(t *testing.T) {
 	t.Parallel()
 	h := newHarness()
-	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if len(h.tracer.Spans) != 1 {
 		t.Errorf("expected 1 span, got %d", len(h.tracer.Spans))
 	}
@@ -329,7 +335,7 @@ func TestProcessSaveErrorFailsTransaction(t *testing.T) {
 	h := newHarness(func(h *testHarness) {
 		h.store = &failingRepository{err: saveErr}
 	})
-	result, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	result, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error when save fails")
 	}
@@ -360,7 +366,7 @@ func TestProcessValidationWithSaveErrorFailsWithSaveError(t *testing.T) {
 		h.validator.err = entity.ErrInvalidPAN
 		h.store = &failingRepository{err: saveErr}
 	})
-	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -377,7 +383,7 @@ func TestProcessGatewayErrorWithSaveErrorFailsWithSaveError(t *testing.T) {
 		h.gateway.simulateTimeout = true
 		h.store = &failingRepository{err: saveErr}
 	})
-	_, err := h.uc.Process(context.Background(), []byte{0x01}, 100.0, "BRL")
+	_, err := h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
 	if err == nil {
 		t.Fatal("expected error")
 	}

@@ -29,7 +29,7 @@ func main() {
 
 	input := &dto.ProcessTransactionInput{
 		CardDataHex: hex.EncodeToString(tlvData),
-		Amount:      100.00,
+		AmountStr:   "100.00",
 		Currency:    "BRL",
 	}
 
@@ -38,10 +38,16 @@ func main() {
 		os.Exit(1)
 	}
 
+	amount, err := input.ParseAmount()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "invalid amount: %v\n", err)
+		os.Exit(1)
+	}
+
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	result, err := ctr.Processor.Process(ctx, tlvData, input.Amount, input.Currency)
+	result, err := ctr.Processor.Process(ctx, tlvData, amount, input.Currency)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "transaction error: %v\n", err)
 		os.Exit(1)

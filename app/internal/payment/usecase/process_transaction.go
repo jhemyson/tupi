@@ -9,6 +9,7 @@ import (
 	"github.com/jhemyson/emv-processor/internal/payment/entity"
 	"github.com/jhemyson/emv-processor/internal/shared/observability"
 	"github.com/jhemyson/emv-processor/pkg/masker"
+	"github.com/jhemyson/emv-processor/pkg/retry"
 )
 
 var _ TransactionProcessor = (*ProcessTransactionUseCase)(nil)
@@ -45,6 +46,19 @@ func WithMaxRetries(n int) Option {
 	return func(uc *ProcessTransactionUseCase) { uc.maxRetries = n }
 }
 
+func totalRetryBudget(perAttempt time.Duration, maxAttempts int) time.Duration {
+	if maxAttempts < 1 {
+		maxAttempts = 1
+	}
+
+	budget := perAttempt * time.Duration(maxAttempts)
+	for attempt := 1; attempt < maxAttempts; attempt++ {
+		budget += time.Duration(attempt) * time.Second
+	}
+
+	return budget
+}
+
 // NewProcessTransactionUseCase creates the use case with all dependencies.
 func NewProcessTransactionUseCase(
 	cardReader CardReader,
@@ -76,7 +90,7 @@ func NewProcessTransactionUseCase(
 }
 
 // Process executes the 6-step EMV transaction flow.
-func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte, amount float64, currency string) (*entity.TransactionResult, error) {
+func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte, amount int64, currency string) (*entity.TransactionResult, error) {
 	start := time.Now()
 	ctx, span := uc.tracer.StartSpan(ctx, "payment.ProcessTransaction")
 	defer span.End()
@@ -133,23 +147,30 @@ func (uc *ProcessTransactionUseCase) Process(ctx context.Context, tlvData []byte
 	// Step 4: Gateway authorize with retries.
 	var resp entity.AuthResponse
 	var gatewayErr error
+	attempt := 0
 
-	for attempt := 0; attempt < uc.maxRetries; attempt++ {
+	retrier := retry.New(
+		retry.WithMaxAttempts(uc.maxRetries),
+		retry.WithBudget(totalRetryBudget(uc.timeout, uc.maxRetries)),
+	)
+
+	gatewayErr = retrier.Do(ctx, func() error {
+		attempt++
 		timeoutCtx, cancel := context.WithTimeout(ctx, uc.timeout)
 		resp, gatewayErr = uc.gateway.Authorize(timeoutCtx, req)
 		cancel()
 
-		if gatewayErr == nil {
-			break
+		if gatewayErr != nil {
+			uc.logger.Warn(ctx, "gateway attempt failed",
+				"attempt", attempt,
+				"maxRetries", uc.maxRetries,
+				"maskedPAN", maskedPAN,
+				"error", gatewayErr,
+			)
 		}
 
-		uc.logger.Warn(ctx, "gateway attempt failed",
-			"attempt", attempt+1,
-			"maxRetries", uc.maxRetries,
-			"maskedPAN", maskedPAN,
-			"error", gatewayErr,
-		)
-	}
+		return gatewayErr
+	})
 
 	if gatewayErr != nil {
 		span.SetError(gatewayErr)

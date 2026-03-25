@@ -26,7 +26,7 @@ func TestRepoSaveAndFindByID(t *testing.T) {
 	ctx := context.Background()
 
 	tx := entity.TransactionRecord{
-		ID: "tx-001", MaskedPAN: "411111******1111", Amount: 100.0,
+		ID: "tx-001", MaskedPAN: "411111******1111", Amount: 10000,
 		Currency: "BRL", AuthResult: "approved", AuthCode: "ABC123", Timestamp: time.Now(),
 	}
 	if err := repo.Save(ctx, tx); err != nil {
@@ -57,8 +57,8 @@ func TestRepoListOrdered(t *testing.T) {
 	ctx := context.Background()
 
 	now := time.Now()
-	_ = repo.Save(ctx, entity.TransactionRecord{ID: "old", MaskedPAN: "411111******1111", Amount: 50, Currency: "BRL", AuthResult: "approved", Timestamp: now.Add(-1 * time.Hour)})
-	_ = repo.Save(ctx, entity.TransactionRecord{ID: "new", MaskedPAN: "411111******1111", Amount: 75, Currency: "BRL", AuthResult: "declined", Timestamp: now})
+	_ = repo.Save(ctx, entity.TransactionRecord{ID: "old", MaskedPAN: "411111******1111", Amount: 5000, Currency: "BRL", AuthResult: "approved", AuthCode: "OLD123", Timestamp: now.Add(-1 * time.Hour)})
+	_ = repo.Save(ctx, entity.TransactionRecord{ID: "new", MaskedPAN: "411111******1111", Amount: 7500, Currency: "BRL", AuthResult: "declined", Timestamp: now})
 
 	records, err := repo.List(ctx)
 	if err != nil {

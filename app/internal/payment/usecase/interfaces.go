@@ -58,5 +58,5 @@ type TransactionRepository interface {
 
 // TransactionProcessor orchestrates the full EMV transaction flow.
 type TransactionProcessor interface {
-	Process(ctx context.Context, tlvData []byte, amount float64, currency string) (*entity.TransactionResult, error)
+	Process(ctx context.Context, tlvData []byte, amount int64, currency string) (*entity.TransactionResult, error)
 }

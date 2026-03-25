@@ -36,9 +36,10 @@ func TestGatewayAuthorizeSuccess(t *testing.T) {
 	resp, err := client.Authorize(context.Background(), entity.AuthRequest{
 		TransactionID: "tx-001",
 		MaskedPAN:     "411111******1111",
-		Amount:        100.0,
+		Amount:        10000,
 		Currency:      "BRL",
 		CVMMethod:     0x1F,
+		EMVData:       []byte{0x5A, 0x08},
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -59,8 +60,10 @@ func TestGatewayAuthorizeContextTimeout(t *testing.T) {
 	_, err := client.Authorize(ctx, entity.AuthRequest{
 		TransactionID: "tx-002",
 		MaskedPAN:     "411111******1111",
-		Amount:        50.0,
+		Amount:        5000,
 		Currency:      "BRL",
+		CVMMethod:     0x1F,
+		EMVData:       []byte{0x5A, 0x08},
 	})
 	if err == nil {
 		t.Error("expected error on timeout")
@@ -89,9 +92,10 @@ func TestGatewayDialRespectsContextWithTLS(t *testing.T) {
 	_, err := client.Authorize(ctx, entity.AuthRequest{
 		TransactionID: "tx-tls",
 		MaskedPAN:     "411111******1111",
-		Amount:        10.0,
+		Amount:        1000,
 		Currency:      "BRL",
 		CVMMethod:     0x1F,
+		EMVData:       []byte{0x5A, 0x08},
 	})
 	if err == nil {
 		t.Fatal("expected error on context timeout during TLS dial")

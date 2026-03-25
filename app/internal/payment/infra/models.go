@@ -11,7 +11,7 @@ import (
 type Transaction struct {
 	ID          string
 	MaskedPan   string
-	Amount      float64
+	Amount      int64
 	Currency    string
 	AuthResult  string
 	AuthCode    string
