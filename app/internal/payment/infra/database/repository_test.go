@@ -1,4 +1,4 @@
-package infra
+package database
 
 import (
 	"context"
@@ -7,15 +7,22 @@ import (
 	"time"
 
 	"github.com/jhemyson/emv-processor/internal/payment/entity"
+	sharedatabase "github.com/jhemyson/emv-processor/internal/shared/database"
 	sharederrors "github.com/jhemyson/emv-processor/internal/shared/errors"
+	"github.com/jhemyson/emv-processor/internal/shared/observability"
 )
 
 func newTestRepo(t *testing.T) *SQLiteRepository {
 	t.Helper()
-	repo, err := NewSQLiteRepository(":memory:")
+	db, err := sharedatabase.OpenSQLite(":memory:")
 	if err != nil {
-		t.Fatalf("failed to create repo: %v", err)
+		t.Fatalf("failed to open db: %v", err)
 	}
+	if err := sharedatabase.RunMigrations(db); err != nil {
+		db.Close()
+		t.Fatalf("failed to run migrations: %v", err)
+	}
+	repo := NewSQLiteRepository(db, &observability.FakeTracer{}, &observability.FakeRepositoryMetrics{})
 	t.Cleanup(func() { repo.Close() })
 	return repo
 }

@@ -90,6 +90,10 @@ func (r *fakeRepository) List(_ context.Context) ([]entity.TransactionRecord, er
 	return result, nil
 }
 
+func (r *fakeRepository) Close() error {
+	return nil
+}
+
 // -- Test harness --
 
 type testHarness struct {
@@ -303,11 +307,13 @@ func TestProcessTracingSpans(t *testing.T) {
 	t.Parallel()
 	h := newHarness()
 	_, _ = h.uc.Process(context.Background(), []byte{0x01}, 10000, "BRL")
-	if len(h.tracer.Spans) != 1 {
-		t.Errorf("expected 1 span, got %d", len(h.tracer.Spans))
+	if len(h.tracer.Spans) != 3 {
+		t.Errorf("expected 3 spans, got %d", len(h.tracer.Spans))
 	}
-	if !h.tracer.Spans[0].Ended {
-		t.Error("span should be ended")
+	for i, span := range h.tracer.Spans {
+		if !span.Ended {
+			t.Errorf("span %d should be ended", i)
+		}
 	}
 }
 
@@ -327,6 +333,10 @@ func (r *failingRepository) FindByID(_ context.Context, _ string) (entity.Transa
 
 func (r *failingRepository) List(_ context.Context) ([]entity.TransactionRecord, error) {
 	return nil, nil
+}
+
+func (r *failingRepository) Close() error {
+	return nil
 }
 
 func TestProcessSaveErrorFailsTransaction(t *testing.T) {

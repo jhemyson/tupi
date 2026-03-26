@@ -1,4 +1,5 @@
-package infra
+// Package validator provides card data validation implementations.
+package validator
 
 import (
 	"context"

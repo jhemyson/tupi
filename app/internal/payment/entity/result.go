@@ -2,8 +2,6 @@ package entity
 
 import (
 	"fmt"
-
-	sharederrors "github.com/jhemyson/emv-processor/internal/shared/errors"
 )
 
 // TransactionResult represents the outcome of processing an EMV transaction.
@@ -17,11 +15,25 @@ type TransactionResult struct {
 
 // Validate checks that a TransactionResult has valid fields.
 func (r *TransactionResult) Validate() error {
-	if r.ID == "" {
-		return fmt.Errorf("ID is required: %w", sharederrors.ErrValidation)
+	if err := validateRequiredString("ID", r.ID); err != nil {
+		return err
 	}
-	if r.MaskedPAN == "" {
-		return fmt.Errorf("masked PAN is required: %w", sharederrors.ErrValidation)
+	if err := validateMaskedPAN(r.MaskedPAN); err != nil {
+		return err
+	}
+	if err := validateResponseCode(r.Reason); err != nil {
+		return err
+	}
+	if r.Approved && r.Reason != "00" {
+		return fmt.Errorf("approved results must use response code 00: %w", ErrInconsistentAuthResponse)
+	}
+	if !r.Approved && r.Reason == "00" {
+		return fmt.Errorf("declined results cannot use response code 00: %w", ErrInconsistentAuthResponse)
+	}
+	if r.Approved {
+		if err := validateRequiredString("auth code", r.AuthCode); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -13,10 +13,35 @@ import (
 // ErrMalformedTLV is returned when a TLV byte stream cannot be decoded.
 var ErrMalformedTLV = errors.New("malformed TLV data")
 
+// EMV tag accessors (ISO 8583 / EMV Book 3).
+// Functions return fresh slices so callers cannot mutate shared state.
+
+// TagPAN returns tag 5A – Application Primary Account Number.
+func TagPAN() []byte { return []byte{0x5A} }
+
+// TagExpiryDate returns tag 5F24 – Application Expiration Date.
+func TagExpiryDate() []byte { return []byte{0x5F, 0x24} }
+
+// TagCVMResults returns tag 9F34 – Cardholder Verification Method Results.
+func TagCVMResults() []byte { return []byte{0x9F, 0x34} }
+
 // Element represents a single Tag-Length-Value element from a BER-TLV stream.
 type Element struct {
 	Tag   []byte
 	Value []byte
+}
+
+// HasTag reports whether the element's tag matches the given tag bytes.
+func (e Element) HasTag(tag []byte) bool {
+	if len(e.Tag) != len(tag) {
+		return false
+	}
+	for i := range e.Tag {
+		if e.Tag[i] != tag[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // Parser decodes and encodes BER-TLV byte streams.

@@ -50,10 +50,11 @@ type TransactionReader interface {
 	List(ctx context.Context) ([]entity.TransactionRecord, error)
 }
 
-// TransactionRepository combines read and write operations.
+// TransactionRepository combines read, write, and lifecycle operations.
 type TransactionRepository interface {
 	TransactionWriter
 	TransactionReader
+	Close() error
 }
 
 // TransactionProcessor orchestrates the full EMV transaction flow.

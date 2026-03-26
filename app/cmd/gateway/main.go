@@ -9,12 +9,36 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
-	"github.com/jhemyson/emv-processor/internal/payment/infra"
+	"github.com/jhemyson/emv-processor/config"
+	"github.com/jhemyson/emv-processor/internal/payment/infra/gateway"
+	"github.com/jhemyson/emv-processor/internal/shared/observability"
 	"github.com/jhemyson/emv-processor/pkg/iso8583"
 )
 
 func main() {
+	cfg := config.Load()
+	runtime, err := observability.NewRuntime(context.Background(), observability.RuntimeConfig{
+		Enabled:              cfg.ObservabilityEnabled,
+		ServiceName:          "emv-gateway",
+		ServiceVersion:       cfg.ServiceVersion,
+		Environment:          cfg.DeploymentEnvironment,
+		OTLPEndpoint:         cfg.OTLPEndpoint,
+		MetricExportInterval: cfg.MetricExportInterval,
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "failed to initialize observability: %v\n", err)
+		os.Exit(1)
+	}
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if shutdownErr := runtime.Shutdown(ctx); shutdownErr != nil {
+			fmt.Fprintf(os.Stderr, "failed to shutdown observability: %v\n", shutdownErr)
+		}
+	}()
+
 	addr := flag.String("addr", envOrDefault("GATEWAY_ADDR", ":8583"), "listen address")
 	certFile := flag.String("cert", os.Getenv("TLS_CERT_FILE"), "TLS certificate file")
 	keyFile := flag.String("key", os.Getenv("TLS_KEY_FILE"), "TLS key file")
@@ -48,7 +72,15 @@ func main() {
 	}
 
 	codec := iso8583.NewCodec()
-	srv := infra.NewGatewayServer(*addr, tlsConfig, codec)
+	gwTracer := observability.NewOTelTracer("github.com/jhemyson/emv-processor/payment.gateway")
+	gwMetrics := observability.NewGatewayMetrics("github.com/jhemyson/emv-processor/payment.gateway")
+	srv := gateway.NewServer(
+		*addr,
+		tlsConfig,
+		codec,
+		gateway.WithServerTracer(gwTracer),
+		gateway.WithServerMetrics(gwMetrics),
+	)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()

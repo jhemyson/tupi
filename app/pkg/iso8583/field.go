@@ -19,6 +19,8 @@ const (
 	LLVAR_BCD
 	// FixedAlpha is a fixed-length alphanumeric field, right-padded with spaces.
 	FixedAlpha
+	// LLVAR_Alpha is a variable-length alphanumeric field with a 1-byte BCD length prefix.
+	LLVAR_Alpha
 )
 
 // FieldSpec describes the encoding specification for a single ISO 8583 field.
@@ -39,6 +41,7 @@ var fieldRegistry = map[int]FieldSpec{
 	38: {Number: 38, Type: FixedAlpha, MaxLen: 6},
 	39: {Number: 39, Type: FixedAlpha, MaxLen: 2},
 	49: {Number: 49, Type: FixedNumeric, MaxLen: 3},
+	63: {Number: 63, Type: LLVAR_Alpha, MaxLen: 99},
 }
 
 // LookupField returns the specification for the given field number
@@ -60,6 +63,8 @@ func EncodeField(spec FieldSpec, value []byte) ([]byte, error) {
 		return encodeFixedNumeric(spec, value)
 	case FixedAlpha:
 		return encodeFixedAlpha(spec, value)
+	case LLVAR_Alpha:
+		return encodeLLVARAlpha(spec, value)
 	default:
 		return nil, fmt.Errorf("unknown field type %d", spec.Type)
 	}
@@ -75,6 +80,8 @@ func DecodeField(spec FieldSpec, data []byte) ([]byte, int, error) {
 		return decodeFixedNumeric(spec, data)
 	case FixedAlpha:
 		return decodeFixedAlpha(spec, data)
+	case LLVAR_Alpha:
+		return decodeLLVARAlpha(spec, data)
 	default:
 		return nil, 0, fmt.Errorf("unknown field type %d", spec.Type)
 	}
@@ -168,4 +175,31 @@ func decodeFixedAlpha(spec FieldSpec, data []byte) ([]byte, int, error) {
 	}
 	val := strings.TrimRight(string(data[:spec.MaxLen]), " ")
 	return []byte(val), spec.MaxLen, nil
+}
+
+func encodeLLVARAlpha(spec FieldSpec, value []byte) ([]byte, error) {
+	if len(value) > spec.MaxLen {
+		return nil, fmt.Errorf("LLVAR_Alpha field %d: value length %d exceeds max %d", spec.Number, len(value), spec.MaxLen)
+	}
+
+	lengthByte := byte((len(value)/10)<<4 | (len(value) % 10))
+	encoded := make([]byte, 1+len(value))
+	encoded[0] = lengthByte
+	copy(encoded[1:], value)
+	return encoded, nil
+}
+
+func decodeLLVARAlpha(_ FieldSpec, data []byte) ([]byte, int, error) {
+	if len(data) < 1 {
+		return nil, 0, fmt.Errorf("LLVAR_Alpha: no length byte")
+	}
+
+	length := bcd.DecodeByte(data[0])
+	if len(data) < 1+length {
+		return nil, 0, fmt.Errorf("LLVAR_Alpha: need %d bytes, have %d", 1+length, len(data))
+	}
+
+	value := make([]byte, length)
+	copy(value, data[1:1+length])
+	return value, 1 + length, nil
 }

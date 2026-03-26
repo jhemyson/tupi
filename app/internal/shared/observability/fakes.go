@@ -108,6 +108,7 @@ type FakeMetrics struct {
 	mu               sync.Mutex
 	Transactions     []TransactionMetric
 	ValidationErrors []ValidationErrorMetric
+	RetryAttempts    []string
 }
 
 var _ MetricsRecorder = (*FakeMetrics)(nil)
@@ -124,4 +125,33 @@ func (m *FakeMetrics) RecordValidationError(_ context.Context, validationType st
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ValidationErrors = append(m.ValidationErrors, ValidationErrorMetric{ValidationType: validationType})
+}
+
+// RecordRetryAttempt records a retry attempt outcome.
+func (m *FakeMetrics) RecordRetryAttempt(_ context.Context, outcome string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.RetryAttempts = append(m.RetryAttempts, outcome)
+}
+
+// RepositoryOperationMetric records a single repository operation for test assertions.
+type RepositoryOperationMetric struct {
+	Operation string
+	Outcome   string
+	Duration  float64
+}
+
+// FakeRepositoryMetrics records repository metrics calls for test verification.
+type FakeRepositoryMetrics struct {
+	mu         sync.Mutex
+	Operations []RepositoryOperationMetric
+}
+
+var _ RepositoryMetricsRecorder = (*FakeRepositoryMetrics)(nil)
+
+// RecordOperation records a repository operation metric.
+func (m *FakeRepositoryMetrics) RecordOperation(_ context.Context, operation, outcome string, duration float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.Operations = append(m.Operations, RepositoryOperationMetric{Operation: operation, Outcome: outcome, Duration: duration})
 }

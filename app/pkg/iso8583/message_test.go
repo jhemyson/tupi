@@ -18,6 +18,7 @@ func TestRoundTrip_Request(t *testing.T) {
 			12: []byte("143052"),
 			13: []byte("0325"),
 			49: []byte("986"),
+			63: []byte("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
 		},
 	}
 
@@ -128,12 +129,12 @@ func TestGoldenVector(t *testing.T) {
 	bitmap |= 1 << 25 // field 39
 
 	var expected []byte
-	expected = append(expected, []byte("0100")...)      // MTI
+	expected = append(expected, []byte("0100")...) // MTI
 	bitmapBytes := make([]byte, 8)
 	binary.BigEndian.PutUint64(bitmapBytes, bitmap)
-	expected = append(expected, bitmapBytes...)          // bitmap
-	expected = append(expected, []byte("000000")...)     // field 3: FixedNumeric MaxLen 6
-	expected = append(expected, []byte("00")...)         // field 39: FixedAlpha MaxLen 2
+	expected = append(expected, bitmapBytes...)      // bitmap
+	expected = append(expected, []byte("000000")...) // field 3: FixedNumeric MaxLen 6
+	expected = append(expected, []byte("00")...)     // field 39: FixedAlpha MaxLen 2
 
 	msg := &Message{
 		MTI: "0100",

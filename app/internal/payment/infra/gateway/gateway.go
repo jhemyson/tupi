@@ -1,23 +1,31 @@
-// Package infra provides infrastructure implementations for the payment module.
-package infra
+// Package gateway provides the acquiring network client and mock server.
+package gateway
 
 import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
+	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	paymentemv "github.com/jhemyson/emv-processor/internal/payment/emv"
 	"github.com/jhemyson/emv-processor/internal/payment/entity"
 	"github.com/jhemyson/emv-processor/internal/payment/usecase"
+	"github.com/jhemyson/emv-processor/internal/shared/observability"
 	"github.com/jhemyson/emv-processor/pkg/iso8583"
 )
 
-var _ usecase.Gateway = (*GatewayClient)(nil)
+var _ usecase.Gateway = (*Client)(nil)
+
+const gatewayObservabilityScope = "github.com/jhemyson/emv-processor/payment.gateway"
 
 // MessageMarshaller handles ISO 8583 message encoding and decoding.
 type MessageMarshaller interface {
@@ -27,29 +35,61 @@ type MessageMarshaller interface {
 	ParseAuthResponse(data []byte) (responseCode string, authCode string, err error)
 }
 
-// GatewayClient communicates with an acquiring network using a
+// Client communicates with an acquiring network using a
 // length-prefixed (2-byte big-endian) ISO 8583 binary protocol over TCP or TLS.
-type GatewayClient struct {
+type Client struct {
 	addr      string
 	tlsConfig *tls.Config
 	stan      STANGenerator
 	codec     MessageMarshaller
+	tracer    observability.Tracer
 }
 
-// NewGatewayClient creates a new gateway client. Pass nil tlsConfig for plain TCP.
-func NewGatewayClient(addr string, tlsConfig *tls.Config, stan STANGenerator, codec MessageMarshaller) *GatewayClient {
-	return &GatewayClient{addr: addr, tlsConfig: tlsConfig, stan: stan, codec: codec}
+// ClientOption configures optional client dependencies.
+type ClientOption func(*Client)
+
+// WithClientTracer sets the tracer used by the gateway client.
+func WithClientTracer(tracer observability.Tracer) ClientOption {
+	return func(c *Client) {
+		c.tracer = tracer
+	}
+}
+
+// NewClient creates a new gateway client. Pass nil tlsConfig for plain TCP.
+func NewClient(addr string, tlsConfig *tls.Config, stan STANGenerator, codec MessageMarshaller, opts ...ClientOption) *Client {
+	if codec == nil {
+		codec = iso8583.NewCodec()
+	}
+	client := &Client{
+		addr:      addr,
+		tlsConfig: tlsConfig,
+		stan:      stan,
+		codec:     codec,
+		tracer:    observability.NewOTelTracer(gatewayObservabilityScope),
+	}
+	for _, opt := range opts {
+		opt(client)
+	}
+	return client
 }
 
 // Authorize sends an authorization request and returns the response.
-func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (entity.AuthResponse, error) {
+func (c *Client) Authorize(ctx context.Context, req entity.AuthRequest) (entity.AuthResponse, error) {
+	start := time.Now()
+	ctx, span := c.tracer.StartSpan(ctx, "gateway.Authorize")
+	defer span.End()
+	span.SetAttribute("gateway.address", c.addr)
+	span.SetAttribute("tls.enabled", fmt.Sprintf("%t", c.tlsConfig != nil))
+
 	if err := req.Validate(); err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client: %w", err)
 	}
 
 	// Extract real PAN from EMV TLV data — NEVER log this value.
-	realPAN, err := ExtractPAN(req.EMVData)
+	realPAN, err := paymentemv.ExtractPAN(req.EMVData)
 	if err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client extract PAN: %w", err)
 	}
 
@@ -57,39 +97,51 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 
 	msg, err := c.codec.NewAuthRequest(realPAN, req.Amount, req.Currency, stan, time.Now())
 	if err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client build request: %w", err)
+	}
+	if carrier := observability.InjectTraceContext(ctx); carrier["traceparent"] != "" {
+		msg.Fields[63] = []byte(carrier["traceparent"])
 	}
 
 	payload, err := c.codec.Marshal(msg)
 	if err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client marshal: %w", err)
 	}
 
 	conn, err := c.dial(ctx)
 	if err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client dial: %w", err)
 	}
 	defer conn.Close()
 
 	if deadline, ok := ctx.Deadline(); ok {
 		if err := conn.SetDeadline(deadline); err != nil {
+			span.SetError(err)
 			return entity.AuthResponse{}, fmt.Errorf("gateway client set deadline: %w", err)
 		}
 	}
 
 	if err := sendBinaryMsg(conn, payload); err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client send: %w", err)
 	}
 
 	respPayload, err := receiveBinaryMsg(conn)
 	if err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client receive: %w", err)
 	}
 
 	responseCode, authCode, err := c.codec.ParseAuthResponse(respPayload)
 	if err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client parse response: %w", err)
 	}
+	span.SetAttribute("gateway.response_code", responseCode)
+	span.SetAttribute("gateway.duration_ms", fmt.Sprintf("%d", time.Since(start).Milliseconds()))
 
 	resp := entity.AuthResponse{
 		Approved:     responseCode == "00",
@@ -97,13 +149,14 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 		AuthCode:     authCode,
 	}
 	if err := resp.Validate(); err != nil {
+		span.SetError(err)
 		return entity.AuthResponse{}, fmt.Errorf("gateway client invalid response: %w", err)
 	}
 
 	return resp, nil
 }
 
-func (c *GatewayClient) dial(ctx context.Context) (net.Conn, error) {
+func (c *Client) dial(ctx context.Context) (net.Conn, error) {
 	if c.tlsConfig != nil {
 		d := &tls.Dialer{Config: c.tlsConfig}
 		return d.DialContext(ctx, "tcp", c.addr)
@@ -111,24 +164,65 @@ func (c *GatewayClient) dial(ctx context.Context) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "tcp", c.addr)
 }
 
-// GatewayServer is a mock acquiring-network gateway for testing.
-type GatewayServer struct {
+// Server is a mock acquiring-network gateway for testing.
+type Server struct {
 	addr      string
 	tlsConfig *tls.Config
 	codec     MessageMarshaller
 	listener  net.Listener
+	forced    gatewayBehavior
 	mu        sync.Mutex
 	done      chan struct{}
 	ready     chan struct{}
+	tracer    observability.Tracer
+	metrics   observability.GatewayMetricsRecorder
 }
 
-// NewGatewayServer creates a new mock gateway server.
-func NewGatewayServer(addr string, tlsConfig *tls.Config, codec MessageMarshaller) *GatewayServer {
-	return &GatewayServer{addr: addr, tlsConfig: tlsConfig, codec: codec, done: make(chan struct{}), ready: make(chan struct{})}
+// ServerOption configures optional server dependencies.
+type ServerOption func(*Server)
+
+// WithServerTracer sets the tracer used by the gateway server.
+func WithServerTracer(tracer observability.Tracer) ServerOption {
+	return func(s *Server) {
+		s.tracer = tracer
+	}
+}
+
+// WithServerMetrics sets the metrics recorder used by the gateway server.
+func WithServerMetrics(metrics observability.GatewayMetricsRecorder) ServerOption {
+	return func(s *Server) {
+		s.metrics = metrics
+	}
+}
+
+type gatewayBehavior struct {
+	forcedResponseCode string
+	forceCloseConn     bool
+}
+
+// NewServer creates a new mock gateway server.
+func NewServer(addr string, tlsConfig *tls.Config, codec MessageMarshaller, opts ...ServerOption) *Server {
+	if codec == nil {
+		codec = iso8583.NewCodec()
+	}
+	server := &Server{
+		addr:      addr,
+		tlsConfig: tlsConfig,
+		codec:     codec,
+		forced:    loadGatewayBehaviorFromEnv(),
+		done:      make(chan struct{}),
+		ready:     make(chan struct{}),
+		tracer:    observability.NewOTelTracer(gatewayObservabilityScope),
+		metrics:   observability.NewGatewayMetrics(gatewayObservabilityScope),
+	}
+	for _, opt := range opts {
+		opt(server)
+	}
+	return server
 }
 
 // Start begins listening. Blocks until ctx is cancelled.
-func (s *GatewayServer) Start(ctx context.Context) error {
+func (s *Server) Start(ctx context.Context) error {
 	var (
 		ln  net.Listener
 		err error
@@ -174,12 +268,12 @@ func (s *GatewayServer) Start(ctx context.Context) error {
 }
 
 // Ready returns a channel that is closed when the server is listening.
-func (s *GatewayServer) Ready() <-chan struct{} {
+func (s *Server) Ready() <-chan struct{} {
 	return s.ready
 }
 
 // Addr returns the actual listener address.
-func (s *GatewayServer) Addr() string {
+func (s *Server) Addr() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.listener == nil {
@@ -188,9 +282,10 @@ func (s *GatewayServer) Addr() string {
 	return s.listener.Addr().String()
 }
 
-func (s *GatewayServer) handleConnection(conn net.Conn) {
+func (s *Server) handleConnection(conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	start := time.Now()
 
 	payload, err := receiveBinaryMsg(conn)
 	if err != nil {
@@ -199,11 +294,35 @@ func (s *GatewayServer) handleConnection(conn net.Conn) {
 
 	reqMsg, err := s.codec.Unmarshal(payload)
 	if err != nil || reqMsg.MTI != "0100" {
+		s.metrics.RecordRequest(context.Background(), "invalid_request", "", time.Since(start).Seconds())
 		return
 	}
 
+	ctx := context.Background()
+	if traceparent, ok := reqMsg.Fields[63]; ok && len(traceparent) > 0 {
+		ctx = observability.ExtractTraceContext(ctx, map[string]string{"traceparent": string(traceparent)})
+	}
+	ctx, span := s.tracer.StartSpan(ctx, "gateway.Server.HandleConnection")
+	defer span.End()
+	span.SetAttribute("tls.enabled", fmt.Sprintf("%t", s.tlsConfig != nil))
+
 	respCode := randomResponseCode()
+	if s.forced.forcedResponseCode != "" {
+		respCode = s.forced.forcedResponseCode
+	}
 	authCode := randomAuthCode()
+	outcome := "declined"
+	if respCode == "00" {
+		outcome = "approved"
+	}
+	span.SetAttribute("gateway.response_code", respCode)
+
+	if s.forced.forceCloseConn {
+		err := errors.New("forced gateway connection close")
+		span.SetError(err)
+		s.metrics.RecordRequest(ctx, "error", respCode, time.Since(start).Seconds())
+		return
+	}
 
 	respMsg := &iso8583.Message{
 		MTI: "0110",
@@ -215,10 +334,17 @@ func (s *GatewayServer) handleConnection(conn net.Conn) {
 
 	respPayload, err := s.codec.Marshal(respMsg)
 	if err != nil {
+		span.SetError(err)
+		s.metrics.RecordRequest(ctx, "error", respCode, time.Since(start).Seconds())
 		return
 	}
 
-	_ = sendBinaryMsg(conn, respPayload)
+	if err := sendBinaryMsg(conn, respPayload); err != nil {
+		span.SetError(err)
+		s.metrics.RecordRequest(ctx, "error", respCode, time.Since(start).Seconds())
+		return
+	}
+	s.metrics.RecordRequest(ctx, outcome, respCode, time.Since(start).Seconds())
 }
 
 // Binary wire helpers
@@ -284,4 +410,31 @@ func randomAuthCode() string {
 		code[i] = alphanumeric[n.Int64()]
 	}
 	return string(code)
+}
+
+func loadGatewayBehaviorFromEnv() gatewayBehavior {
+	behavior := gatewayBehavior{}
+
+	code := strings.TrimSpace(os.Getenv("GATEWAY_FORCE_RESPONSE_CODE"))
+	if isValidResponseCode(code) {
+		behavior.forcedResponseCode = code
+	}
+
+	if enabled, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("GATEWAY_FORCE_CLOSE_CONNECTION"))); err == nil {
+		behavior.forceCloseConn = enabled
+	}
+
+	return behavior
+}
+
+func isValidResponseCode(code string) bool {
+	if len(code) != 2 {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		if code[i] < '0' || code[i] > '9' {
+			return false
+		}
+	}
+	return true
 }

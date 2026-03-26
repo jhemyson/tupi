@@ -131,3 +131,27 @@ func TestFixedAlpha_EncodePadded(t *testing.T) {
 		t.Errorf("encoded = %q, want %q", encoded, want)
 	}
 }
+
+func TestLLVARAlpha_RoundTrip(t *testing.T) {
+	t.Parallel()
+
+	spec := fieldRegistry[63]
+	value := []byte("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+
+	encoded, err := EncodeField(spec, value)
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+
+	decoded, n, err := DecodeField(spec, encoded)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if n != len(encoded) {
+		t.Errorf("bytes consumed = %d, want %d", n, len(encoded))
+	}
+	if !bytes.Equal(decoded, value) {
+		t.Errorf("decoded = %q, want %q", decoded, value)
+	}
+}

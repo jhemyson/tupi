@@ -32,6 +32,21 @@ func TestLoad_Defaults(t *testing.T) {
 	if cfg.TLSCAFile != "" {
 		t.Errorf("TLSCAFile = %q, want empty", cfg.TLSCAFile)
 	}
+	if cfg.ObservabilityEnabled {
+		t.Error("ObservabilityEnabled = true, want false")
+	}
+	if cfg.OTLPEndpoint != "http://localhost:4318" {
+		t.Errorf("OTLPEndpoint = %q, want %q", cfg.OTLPEndpoint, "http://localhost:4318")
+	}
+	if cfg.ServiceVersion != "dev" {
+		t.Errorf("ServiceVersion = %q, want %q", cfg.ServiceVersion, "dev")
+	}
+	if cfg.DeploymentEnvironment != "development" {
+		t.Errorf("DeploymentEnvironment = %q, want %q", cfg.DeploymentEnvironment, "development")
+	}
+	if cfg.MetricExportInterval != 2*time.Second {
+		t.Errorf("MetricExportInterval = %v, want %v", cfg.MetricExportInterval, 2*time.Second)
+	}
 }
 
 func TestLoad_WithEnvVars(t *testing.T) {
@@ -43,6 +58,11 @@ func TestLoad_WithEnvVars(t *testing.T) {
 	t.Setenv("TLS_CERT_FILE", "/certs/cert.pem")
 	t.Setenv("TLS_KEY_FILE", "/certs/key.pem")
 	t.Setenv("TLS_CA_FILE", "/certs/ca.pem")
+	t.Setenv("OTEL_ENABLED", "true")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://otel-collector:4318")
+	t.Setenv("OTEL_SERVICE_VERSION", "1.2.3")
+	t.Setenv("OTEL_ENVIRONMENT", "docker")
+	t.Setenv("OTEL_METRIC_EXPORT_INTERVAL", "1s")
 
 	cfg := Load()
 
@@ -70,6 +90,21 @@ func TestLoad_WithEnvVars(t *testing.T) {
 	if cfg.TLSCAFile != "/certs/ca.pem" {
 		t.Errorf("TLSCAFile = %q, want %q", cfg.TLSCAFile, "/certs/ca.pem")
 	}
+	if !cfg.ObservabilityEnabled {
+		t.Error("ObservabilityEnabled = false, want true")
+	}
+	if cfg.OTLPEndpoint != "http://otel-collector:4318" {
+		t.Errorf("OTLPEndpoint = %q, want %q", cfg.OTLPEndpoint, "http://otel-collector:4318")
+	}
+	if cfg.ServiceVersion != "1.2.3" {
+		t.Errorf("ServiceVersion = %q, want %q", cfg.ServiceVersion, "1.2.3")
+	}
+	if cfg.DeploymentEnvironment != "docker" {
+		t.Errorf("DeploymentEnvironment = %q, want %q", cfg.DeploymentEnvironment, "docker")
+	}
+	if cfg.MetricExportInterval != time.Second {
+		t.Errorf("MetricExportInterval = %v, want %v", cfg.MetricExportInterval, time.Second)
+	}
 }
 
 func TestLoad_InvalidIntFallback(t *testing.T) {
@@ -89,5 +124,15 @@ func TestLoad_InvalidDurationFallback(t *testing.T) {
 
 	if cfg.GatewayTimeout != 30*time.Second {
 		t.Errorf("GatewayTimeout = %v, want default %v", cfg.GatewayTimeout, 30*time.Second)
+	}
+}
+
+func TestLoad_InvalidBoolFallback(t *testing.T) {
+	t.Setenv("OTEL_ENABLED", "not-a-bool")
+
+	cfg := Load()
+
+	if cfg.ObservabilityEnabled {
+		t.Error("ObservabilityEnabled = true, want default false")
 	}
 }

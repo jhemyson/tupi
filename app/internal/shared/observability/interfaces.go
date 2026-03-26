@@ -21,4 +21,13 @@ type Tracer interface {
 type MetricsRecorder interface {
 	RecordTransaction(ctx context.Context, result string, duration float64)
 	RecordValidationError(ctx context.Context, validationType string)
+	RecordRetryAttempt(ctx context.Context, outcome string)
+}
+
+type GatewayMetricsRecorder interface {
+	RecordRequest(ctx context.Context, outcome, responseCode string, duration float64)
+}
+
+type RepositoryMetricsRecorder interface {
+	RecordOperation(ctx context.Context, operation, outcome string, duration float64)
 }

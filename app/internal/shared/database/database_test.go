@@ -2,6 +2,7 @@ package database
 
 import (
 	"testing"
+	"testing/fstest"
 )
 
 func TestOpenSQLiteMemory(t *testing.T) {
@@ -27,32 +28,30 @@ func TestRunMigrations(t *testing.T) {
 	}
 	defer db.Close()
 
-	schema := `CREATE TABLE test_items (
-		id INTEGER PRIMARY KEY,
-		name TEXT NOT NULL
-	);`
-
-	if err := RunMigrations(db, schema); err != nil {
+	if err := RunMigrations(db); err != nil {
 		t.Fatalf("expected no error running migrations, got %v", err)
 	}
 
-	// Verify table exists by inserting and querying
-	_, err = db.Exec("INSERT INTO test_items (name) VALUES (?)", "hello")
+	_, err = db.Exec(`INSERT INTO transactions (
+		id, masked_pan, amount, currency, auth_result, auth_code, error_detail, timestamp
+	) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+		"tx-001", "411111******1111", 10000, "BRL", "approved", "AUTH01", "",
+	)
 	if err != nil {
 		t.Fatalf("expected insert to succeed, got %v", err)
 	}
 
-	var name string
-	err = db.QueryRow("SELECT name FROM test_items WHERE id = 1").Scan(&name)
+	var count int
+	err = db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count)
 	if err != nil {
 		t.Fatalf("expected query to succeed, got %v", err)
 	}
-	if name != "hello" {
-		t.Errorf("expected name 'hello', got %q", name)
+	if count == 0 {
+		t.Fatal("expected at least one recorded migration")
 	}
 }
 
-func TestRunMigrationsInvalidSQL(t *testing.T) {
+func TestRunMigrationsIdempotent(t *testing.T) {
 	t.Parallel()
 
 	db, err := OpenSQLite(":memory:")
@@ -61,7 +60,35 @@ func TestRunMigrationsInvalidSQL(t *testing.T) {
 	}
 	defer db.Close()
 
-	err = RunMigrations(db, "INVALID SQL STATEMENT")
+	if err := RunMigrations(db); err != nil {
+		t.Fatalf("first run failed: %v", err)
+	}
+	if err := RunMigrations(db); err != nil {
+		t.Fatalf("second run failed: %v", err)
+	}
+
+	var count int
+	err = db.QueryRow(`SELECT COUNT(*) FROM schema_migrations`).Scan(&count)
+	if err != nil {
+		t.Fatalf("query applied migrations failed: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected 1 applied migration, got %d", count)
+	}
+}
+
+func TestRunMigrationsFromFSInvalidSQL(t *testing.T) {
+	t.Parallel()
+
+	db, err := OpenSQLite(":memory:")
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	defer db.Close()
+
+	err = RunMigrationsFromFS(db, fstest.MapFS{
+		"migrations/000001_bad.sql": {Data: []byte("INVALID SQL STATEMENT")},
+	}, "migrations")
 	if err == nil {
 		t.Fatal("expected error for invalid SQL, got nil")
 	}

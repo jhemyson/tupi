@@ -1,31 +1,87 @@
-version: "3.8"
-
 services:
   gateway:
     build:
       context: ..
       dockerfile: docker/Dockerfile
       target: gateway
-    ports:
-      - "8583:8583"
+    depends_on:
+      - otel-collector
     volumes:
       - ../certs:/certs:ro
     environment:
       - TLS_CERT_FILE=/certs/server-cert.pem
       - TLS_KEY_FILE=/certs/server-key.pem
       - TLS_CA_FILE=/certs/ca-cert.pem
+      - GATEWAY_FORCE_RESPONSE_CODE=${GATEWAY_FORCE_RESPONSE_CODE:-}
+      - GATEWAY_FORCE_CLOSE_CONNECTION=${GATEWAY_FORCE_CLOSE_CONNECTION:-false}
+      - OTEL_ENABLED=true
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_VERSION=dev
+      - OTEL_ENVIRONMENT=docker
 
   cli:
+    profiles: ["manual"]
     build:
       context: ..
       dockerfile: docker/Dockerfile
       target: cli
     depends_on:
       - gateway
+      - otel-collector
     volumes:
       - ../certs:/certs:ro
     environment:
       - GATEWAY_ADDR=gateway:8583
+      - "DATABASE_PATH=:memory:"
       - TLS_CERT_FILE=/certs/client-cert.pem
       - TLS_KEY_FILE=/certs/client-key.pem
       - TLS_CA_FILE=/certs/ca-cert.pem
+      - OTEL_ENABLED=true
+      - OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+      - OTEL_SERVICE_VERSION=dev
+      - OTEL_ENVIRONMENT=docker
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.136.0
+    command: ["--config=/etc/otelcol/config.yml"]
+    volumes:
+      - ./otelcol/config.yml:/etc/otelcol/config.yml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "8889:8889"
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    ports:
+      - "16686:16686"
+
+  prometheus:
+    image: prom/prometheus:v3.7.2
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+    depends_on:
+      - otel-collector
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:12.3.0
+    depends_on:
+      - prometheus
+      - jaeger
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_USERS_DEFAULT_THEME=light
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro

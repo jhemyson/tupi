@@ -1,4 +1,4 @@
-package infra
+package gateway
 
 import (
 	"context"
@@ -6,13 +6,14 @@ import (
 	"testing"
 	"time"
 
+	paymentemv "github.com/jhemyson/emv-processor/internal/payment/emv"
 	"github.com/jhemyson/emv-processor/internal/payment/entity"
 	"github.com/jhemyson/emv-processor/internal/payment/usecase"
 	"github.com/jhemyson/emv-processor/pkg/iso8583"
 )
 
 func TestGatewayClientImplementsInterface(t *testing.T) {
-	var _ usecase.Gateway = (*GatewayClient)(nil)
+	var _ usecase.Gateway = (*Client)(nil)
 }
 
 func TestGatewayAuthorizeSuccess(t *testing.T) {
@@ -22,7 +23,7 @@ func TestGatewayAuthorizeSuccess(t *testing.T) {
 	defer cancel()
 
 	codec := iso8583.NewCodec()
-	srv := NewGatewayServer(":0", nil, codec)
+	srv := NewServer(":0", nil, codec)
 	startErr := make(chan error, 1)
 	go func() { startErr <- srv.Start(ctx) }()
 
@@ -34,8 +35,8 @@ func TestGatewayAuthorizeSuccess(t *testing.T) {
 		t.Fatal("server did not become ready within 5s")
 	}
 
-	card := NewDefaultCard()
-	client := NewGatewayClient(srv.Addr(), nil, NewSequentialSTAN(), codec)
+	card := paymentemv.NewDefaultCard()
+	client := NewClient(srv.Addr(), nil, NewSequentialSTAN(), codec)
 	resp, err := client.Authorize(context.Background(), entity.AuthRequest{
 		TransactionID: "tx-001",
 		MaskedPAN:     "411111******1111",
@@ -59,8 +60,8 @@ func TestGatewayAuthorizeContextTimeout(t *testing.T) {
 	defer cancel()
 	time.Sleep(1 * time.Millisecond)
 
-	card := NewDefaultCard()
-	client := NewGatewayClient("localhost:99999", nil, NewSequentialSTAN(), iso8583.NewCodec())
+	card := paymentemv.NewDefaultCard()
+	client := NewClient("localhost:99999", nil, NewSequentialSTAN(), iso8583.NewCodec())
 	_, err := client.Authorize(ctx, entity.AuthRequest{
 		TransactionID: "tx-002",
 		MaskedPAN:     "411111******1111",
@@ -76,7 +77,7 @@ func TestGatewayAuthorizeContextTimeout(t *testing.T) {
 
 func TestGatewayAuthorizeValidationError(t *testing.T) {
 	t.Parallel()
-	client := NewGatewayClient("localhost:0", nil, NewSequentialSTAN(), iso8583.NewCodec())
+	client := NewClient("localhost:0", nil, NewSequentialSTAN(), iso8583.NewCodec())
 	_, err := client.Authorize(context.Background(), entity.AuthRequest{})
 	if err == nil {
 		t.Error("expected validation error")
@@ -86,10 +87,10 @@ func TestGatewayAuthorizeValidationError(t *testing.T) {
 func TestGatewayDialRespectsContextWithTLS(t *testing.T) {
 	t.Parallel()
 
-	card := NewDefaultCard()
+	card := paymentemv.NewDefaultCard()
 	// Create a client with a dummy TLS config pointing to unreachable address
 	tlsConfig := &tls.Config{InsecureSkipVerify: true}
-	client := NewGatewayClient("192.0.2.1:8583", tlsConfig, NewSequentialSTAN(), iso8583.NewCodec())
+	client := NewClient("192.0.2.1:8583", tlsConfig, NewSequentialSTAN(), iso8583.NewCodec())
 
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()

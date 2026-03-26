@@ -2,8 +2,8 @@ version: "2"
 sql:
   - engine: "sqlite"
     queries: "internal/payment/infra/queries"
-    schema: "internal/payment/infra/schema"
+    schema: "internal/shared/database/migrations"
     gen:
       go:
-        package: "infra"
-        out: "internal/payment/infra"
+        package: "database"
+        out: "internal/payment/infra/database"
