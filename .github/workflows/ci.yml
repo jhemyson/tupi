@@ -26,6 +26,15 @@ jobs:
       - name: Vet
         run: go vet ./...
 
+      - name: Migration check
+        run: go test ./internal/shared/database -run 'TestRunMigrations|TestRunMigrationsIdempotent|TestRunMigrationsFromFSInvalidSQL' -count=1
+
+      - name: SQLC generate check
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest
+          sqlc generate
+          git diff --exit-code
+
       - name: Lint
         uses: golangci/golangci-lint-action@v4
         with:
