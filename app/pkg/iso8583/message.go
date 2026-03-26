@@ -45,7 +45,7 @@ func Marshal(msg *Message) ([]byte, error) {
 
 	// Encode each field in ascending order.
 	for _, n := range fieldNums {
-		spec, ok := FieldRegistry[n]
+		spec, ok := fieldRegistry[n]
 		if !ok {
 			return nil, fmt.Errorf("no spec for field %d", n)
 		}
@@ -81,7 +81,7 @@ func Unmarshal(data []byte) (*Message, error) {
 			continue
 		}
 
-		spec, ok := FieldRegistry[i]
+		spec, ok := fieldRegistry[i]
 		if !ok {
 			return nil, fmt.Errorf("no spec for field %d (present in bitmap)", i)
 		}

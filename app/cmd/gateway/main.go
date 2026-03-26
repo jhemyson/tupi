@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/jhemyson/emv-processor/internal/payment/infra"
+	"github.com/jhemyson/emv-processor/pkg/iso8583"
 )
 
 func main() {
@@ -46,7 +47,8 @@ func main() {
 		}
 	}
 
-	srv := infra.NewGatewayServer(*addr, tlsConfig)
+	codec := iso8583.NewCodec()
+	srv := infra.NewGatewayServer(*addr, tlsConfig, codec)
 
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()

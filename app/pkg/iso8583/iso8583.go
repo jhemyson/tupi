@@ -5,6 +5,32 @@ import (
 	"time"
 )
 
+// Codec provides ISO 8583 message encoding and decoding.
+type Codec struct{}
+
+// NewCodec creates a new ISO 8583 codec.
+func NewCodec() *Codec { return &Codec{} }
+
+// Marshal encodes an ISO 8583 Message into wire format.
+func (c *Codec) Marshal(msg *Message) ([]byte, error) {
+	return Marshal(msg)
+}
+
+// Unmarshal decodes wire-format bytes into an ISO 8583 Message.
+func (c *Codec) Unmarshal(data []byte) (*Message, error) {
+	return Unmarshal(data)
+}
+
+// NewAuthRequest builds an authorization request message (MTI 0100).
+func (c *Codec) NewAuthRequest(pan string, amount int64, currency string, stan string, now time.Time) (*Message, error) {
+	return NewAuthRequest(pan, amount, currency, stan, now)
+}
+
+// ParseAuthResponse unmarshals a response and extracts the response code and auth code.
+func (c *Codec) ParseAuthResponse(data []byte) (responseCode string, authCode string, err error) {
+	return ParseAuthResponse(data)
+}
+
 // currencyMap maps ISO 4217 alpha codes to numeric codes.
 var currencyMap = map[string]string{
 	"BRL": "986",

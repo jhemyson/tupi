@@ -6,6 +6,14 @@ import (
 	"time"
 )
 
+func TestNewCodec(t *testing.T) {
+	t.Parallel()
+	codec := NewCodec()
+	if codec == nil {
+		t.Fatal("NewCodec returned nil")
+	}
+}
+
 func TestNewAuthRequest(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 3, 25, 14, 30, 52, 0, time.UTC)

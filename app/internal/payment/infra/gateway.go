@@ -19,17 +19,26 @@ import (
 
 var _ usecase.Gateway = (*GatewayClient)(nil)
 
+// MessageMarshaller handles ISO 8583 message encoding and decoding.
+type MessageMarshaller interface {
+	Marshal(msg *iso8583.Message) ([]byte, error)
+	Unmarshal(data []byte) (*iso8583.Message, error)
+	NewAuthRequest(pan string, amount int64, currency string, stan string, now time.Time) (*iso8583.Message, error)
+	ParseAuthResponse(data []byte) (responseCode string, authCode string, err error)
+}
+
 // GatewayClient communicates with an acquiring network using a
 // length-prefixed (2-byte big-endian) ISO 8583 binary protocol over TCP or TLS.
 type GatewayClient struct {
 	addr      string
 	tlsConfig *tls.Config
 	stan      STANGenerator
+	codec     MessageMarshaller
 }
 
 // NewGatewayClient creates a new gateway client. Pass nil tlsConfig for plain TCP.
-func NewGatewayClient(addr string, tlsConfig *tls.Config, stan STANGenerator) *GatewayClient {
-	return &GatewayClient{addr: addr, tlsConfig: tlsConfig, stan: stan}
+func NewGatewayClient(addr string, tlsConfig *tls.Config, stan STANGenerator, codec MessageMarshaller) *GatewayClient {
+	return &GatewayClient{addr: addr, tlsConfig: tlsConfig, stan: stan, codec: codec}
 }
 
 // Authorize sends an authorization request and returns the response.
@@ -46,12 +55,12 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 
 	stan := c.stan.Next()
 
-	msg, err := iso8583.NewAuthRequest(realPAN, req.Amount, req.Currency, stan, time.Now())
+	msg, err := c.codec.NewAuthRequest(realPAN, req.Amount, req.Currency, stan, time.Now())
 	if err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client build request: %w", err)
 	}
 
-	payload, err := iso8583.Marshal(msg)
+	payload, err := c.codec.Marshal(msg)
 	if err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client marshal: %w", err)
 	}
@@ -77,7 +86,7 @@ func (c *GatewayClient) Authorize(ctx context.Context, req entity.AuthRequest) (
 		return entity.AuthResponse{}, fmt.Errorf("gateway client receive: %w", err)
 	}
 
-	responseCode, authCode, err := iso8583.ParseAuthResponse(respPayload)
+	responseCode, authCode, err := c.codec.ParseAuthResponse(respPayload)
 	if err != nil {
 		return entity.AuthResponse{}, fmt.Errorf("gateway client parse response: %w", err)
 	}
@@ -106,6 +115,7 @@ func (c *GatewayClient) dial(ctx context.Context) (net.Conn, error) {
 type GatewayServer struct {
 	addr      string
 	tlsConfig *tls.Config
+	codec     MessageMarshaller
 	listener  net.Listener
 	mu        sync.Mutex
 	done      chan struct{}
@@ -113,8 +123,8 @@ type GatewayServer struct {
 }
 
 // NewGatewayServer creates a new mock gateway server.
-func NewGatewayServer(addr string, tlsConfig *tls.Config) *GatewayServer {
-	return &GatewayServer{addr: addr, tlsConfig: tlsConfig, done: make(chan struct{}), ready: make(chan struct{})}
+func NewGatewayServer(addr string, tlsConfig *tls.Config, codec MessageMarshaller) *GatewayServer {
+	return &GatewayServer{addr: addr, tlsConfig: tlsConfig, codec: codec, done: make(chan struct{}), ready: make(chan struct{})}
 }
 
 // Start begins listening. Blocks until ctx is cancelled.
@@ -187,7 +197,7 @@ func (s *GatewayServer) handleConnection(conn net.Conn) {
 		return
 	}
 
-	reqMsg, err := iso8583.Unmarshal(payload)
+	reqMsg, err := s.codec.Unmarshal(payload)
 	if err != nil || reqMsg.MTI != "0100" {
 		return
 	}
@@ -203,7 +213,7 @@ func (s *GatewayServer) handleConnection(conn net.Conn) {
 		},
 	}
 
-	respPayload, err := iso8583.Marshal(respMsg)
+	respPayload, err := s.codec.Marshal(respMsg)
 	if err != nil {
 		return
 	}

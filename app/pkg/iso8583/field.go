@@ -28,8 +28,8 @@ type FieldSpec struct {
 	MaxLen int
 }
 
-// FieldRegistry maps field numbers to their specifications.
-var FieldRegistry = map[int]FieldSpec{
+// fieldRegistry maps field numbers to their specifications.
+var fieldRegistry = map[int]FieldSpec{
 	2:  {Number: 2, Type: LLVAR_BCD, MaxLen: 19},
 	3:  {Number: 3, Type: FixedNumeric, MaxLen: 6},
 	4:  {Number: 4, Type: FixedNumeric, MaxLen: 12},
@@ -39,6 +39,13 @@ var FieldRegistry = map[int]FieldSpec{
 	38: {Number: 38, Type: FixedAlpha, MaxLen: 6},
 	39: {Number: 39, Type: FixedAlpha, MaxLen: 2},
 	49: {Number: 49, Type: FixedNumeric, MaxLen: 3},
+}
+
+// LookupField returns the specification for the given field number
+// and a boolean indicating whether it was found.
+func LookupField(number int) (FieldSpec, bool) {
+	spec, ok := fieldRegistry[number]
+	return spec, ok
 }
 
 // EncodeField encodes a field value according to its spec.

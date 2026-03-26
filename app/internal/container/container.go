@@ -11,6 +11,7 @@ import (
 	"github.com/jhemyson/emv-processor/internal/payment/infra"
 	"github.com/jhemyson/emv-processor/internal/payment/usecase"
 	"github.com/jhemyson/emv-processor/internal/shared/observability"
+	"github.com/jhemyson/emv-processor/pkg/iso8583"
 	"github.com/jhemyson/emv-processor/pkg/masker"
 )
 
@@ -36,7 +37,8 @@ func New(cfg *config.Config) (*Container, error) {
 		}
 	}
 
-	gw := infra.NewGatewayClient(cfg.GatewayAddr, tlsConfig, infra.NewSequentialSTAN())
+	codec := iso8583.NewCodec()
+	gw := infra.NewGatewayClient(cfg.GatewayAddr, tlsConfig, infra.NewSequentialSTAN(), codec)
 	cardReader := infra.NewCardReader()
 	panValidator := infra.NewPANValidator()
 	expiryValidator := infra.NewExpiryValidator()

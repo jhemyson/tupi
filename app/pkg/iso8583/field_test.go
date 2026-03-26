@@ -8,7 +8,7 @@ import (
 func TestLLVARBCD_EncodePAN16(t *testing.T) {
 	t.Parallel()
 	pan := "4111111111111111" // 16 digits
-	spec := FieldRegistry[2]
+	spec := fieldRegistry[2]
 
 	encoded, err := EncodeField(spec, []byte(pan))
 	if err != nil {
@@ -29,7 +29,7 @@ func TestLLVARBCD_EncodePAN16(t *testing.T) {
 func TestLLVARBCD_EncodePAN13(t *testing.T) {
 	t.Parallel()
 	pan := "4111111111111" // 13 digits (odd)
-	spec := FieldRegistry[2]
+	spec := fieldRegistry[2]
 
 	encoded, err := EncodeField(spec, []byte(pan))
 	if err != nil {
@@ -62,7 +62,7 @@ func TestLLVARBCD_RoundTrip(t *testing.T) {
 		"37000000000000",
 	}
 
-	spec := FieldRegistry[2]
+	spec := fieldRegistry[2]
 
 	for _, pan := range pans {
 		t.Run(pan, func(t *testing.T) {
